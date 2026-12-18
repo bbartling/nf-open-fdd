@@ -46,6 +46,19 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
+def _resolve_core_file(against: Path, rel: str) -> Path:
+    path = against / rel
+    if not path.is_file() or path.is_symlink():
+        return path
+    ls = subprocess.run(["git", "ls-files", "-s", "--", rel], cwd=against, capture_output=True, text=True)
+    if ls.returncode == 0 and ls.stdout.startswith("120000 "):
+        target = path.read_text(encoding="utf-8").strip()
+        resolved = (path.parent / target).resolve()
+        if resolved.is_relative_to(against.resolve()) and resolved.is_file():
+            return resolved
+    return path
+
+
 def listed() -> list[str]:
     found: set[str] = set()
     for pattern in CORE_GENERATED:
@@ -77,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
         if head != pin["core"]["commit"]:
             problems.append(f"{args.against} is at {head[:8]}, not the pinned {pin['core']['commit'][:8]}")
         for rel in pin["files"]:
-            theirs = args.against / rel
+            theirs = _resolve_core_file(args.against, rel)
             if not theirs.is_file():
                 problems.append(f"{rel} is not in core at the pin")
             elif (ROOT / rel).is_file() and digest(theirs) != digest(ROOT / rel):
