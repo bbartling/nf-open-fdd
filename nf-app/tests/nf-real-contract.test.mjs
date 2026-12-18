@@ -23,7 +23,8 @@ const freePort = () => new Promise((resolve, reject) => {
 });
 async function startMock(env = {}) {
   const port = await freePort();
-  const child = spawn(process.execPath, [MOCK, String(port)], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, MOCK_NOW: "2026-11-18T20:00:00Z", ...env } });
+  const child = spawn(process.execPath, [MOCK, String(port)], { stdio: ["ignore", "pipe", "inherit"],
+    env: { ...process.env, MOCK_NOW: "2026-11-18T20:00:00Z", MOCK_RUN_DELAY_MS: "0", ...env } });
   await new Promise((resolve, reject) => {
     child.once("error", reject);
     child.once("exit", (c) => reject(new Error("mock exited " + c)));
@@ -308,6 +309,40 @@ test("hooks: every recorded last run has NF's run shape (hook results keyed by g
     const run = JSON.parse(fs.readFileSync(path.join(FIX, f), "utf8")).response.body.runs[0];
     assert.deepEqual(shapeProblems(run, base, { optional: ["args"], ignore: ["results"] }), [], f);
     assert.equal(typeof run.pid, "string", f);
-    assert.ok(["STATE_SUCCESS", "STATE_FAILED", "STATE_RUNNING", "STATE_ENQUEUED", "STATE_SCHEDULED"].includes(run.state), `${f}: ${run.state}`);
+    assert.ok(["STATE_SUCCESS", "STATE_FAILED", "STATE_RUNNING", "STATE_ENQUEUED", "STATE_SCHEDULED", "STATE_ABORTED"].includes(run.state), `${f}: ${run.state}`);
   }
+});
+
+test("static redirect, 404 and point/updates/data match recordings", async () => {
+  const redirRes = await fetch(plain.base + "/", { redirect: "manual" });
+  const recRedir = fx("static__redirect").response;
+  assert.equal(redirRes.status, recRedir.status);
+  const miss = await send(plain, "GET", "/api/v1/apps/static/open-fdd/no-such-asset.js");
+  const rec404 = fx("static__404").response;
+  assert.equal(miss.status, 404);
+  assert.equal(miss.ct, "text/plain");
+  assert.equal(miss.text, rec404.body);
+  const upd = await send(plain, "GET", "/api/v1/point/updates/data?uuids=00000000-0000-0000-0000-000000000000");
+  assert.deepEqual(upd.json, fx("point_updates__data").response.body);
+});
+
+test("installer routes: PATCH, hooks, restart, dependencies and file upload shapes", async () => {
+  for (const id of ["apps__patch", "apps__hook_register", "apps__restart", "apps__dependencies_patch"]) {
+    const { request, response } = fx(id);
+    const r = await send(plain, request.method, request.path, request.body);
+    assert.equal(r.status, response.status, id);
+    assert.equal(r.ct, response.contentType, id);
+    assert.deepEqual(problems(r.json, id), []);
+  }
+  const fileReq = fx("apps__file_post").request;
+  const fileRec = fx("apps__file_post").response;
+  const raw = await fetch(plain.base + fileReq.path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fileReq.body) });
+  const text = await raw.text();
+  assert.equal(raw.status, fileRec.status);
+  assert.deepEqual(JSON.parse(text), fileRec.body);
+});
+
+test("recordings may include response headers", () => {
+  const headers = fx("point_updates__data").response.headers || {};
+  assert.equal(headers["cache-control"], "no-store");
 });

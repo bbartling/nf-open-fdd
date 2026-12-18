@@ -1,6 +1,8 @@
 # Recorded Normal Framework 3.10.11 responses
 
-Each `*.json` is one recorded exchange: `{ id, request: {method, path, body?}, response: {status, contentType, body}, note? }`.
+Each `*.json` is one recorded exchange:
+`{ id, request: {method, path, body?}, response: {status, contentType, body, headers?}, note? }`.
+Optional `response.headers` is a lowercase map of selected NF response headers captured at record time.
 They were captured from a live NF 3.10.11 (single-node, auth off) running simulated points only, then scrubbed:
 site, host and tenant names replaced, addresses moved to `192.0.2.0/24`, hardware inventory, license ids and hook
 runtime environments removed. Nothing here names a customer, a building or a person.

@@ -1,0 +1,10 @@
+{
+  "id": "apps__hook_register",
+  "request": { "method": "POST", "path": "/api/v1/apps/open-fdd/hooks", "body": { "id": "fdd", "name": "fdd", "schedule": { "rrule": "FREQ=HOURLY" } } },
+  "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "headers": { "cache-control": "no-store" },
+    "body": { "success": true }
+  }
+}

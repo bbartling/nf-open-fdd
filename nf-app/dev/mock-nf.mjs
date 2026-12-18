@@ -16,11 +16,22 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import * as real from "./nf-real.mjs";   // real NF 3.10.11 shapes and quirks, recorded in tests/fixtures/nf-real
+import { executeHook, hookAppDir } from "./mock-hook-run.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const STATIC = process.env.MOCK_STATIC ? path.resolve(process.env.MOCK_STATIC) : path.join(HERE, "..", "static");   // MOCK_STATIC=<dir> serves another static folder
 const APP_PREFIX = "/api/v1/apps/static/open-fdd/";
 const PORT = Number(process.argv[2]) || 8765;
+// MOCK_HOST=0.0.0.0 lets a container (e.g. a local ZAP scan) reach the mock; default stays loopback.
+const HOST = process.env.MOCK_HOST || "127.0.0.1";
+const EXECUTE_HOOKS = process.argv.includes("--execute") || process.env.MOCK_EXECUTE === "1";
+const RUN_DELAY_MS = Number(process.env.MOCK_RUN_DELAY_MS ?? 0);
+const RUN_OUTCOME = String(process.env.MOCK_RUN_OUTCOME || "SUCCESS").toUpperCase();
+const UNAUTH_PATH = process.env.MOCK_401_PATH || "";
+const UNAUTH_ONCE = process.env.MOCK_401_ONCE === "1";
+const unauthorizedOnce = new Map();
+const NF_APP_DIR = hookAppDir(HERE);
+const MOCK_BASE = () => `http://${HOST}:${PORT}`;
 const catalog = JSON.parse(fs.readFileSync(path.join(HERE, "..", "static", "fdd-catalog.json"), "utf8"));
 const DAYS = 8;
 // MOCK_PROFILE=real-nf reproduces what real NF 3.10 gives a site with nothing configured (#1584): the model site
@@ -280,6 +291,66 @@ const installFiles = new Map();
 let failVersionRead = false;
 let failVersionReadOnNextWrite = false;
 
+function unauthorizedFor(p, authHeader) {
+  if (!UNAUTH_PATH || !p.startsWith(UNAUTH_PATH)) return false;
+  if (!UNAUTH_ONCE) return true;
+  const key = p;
+  const n = unauthorizedOnce.get(key) || 0;
+  if (n === 0 && !authHeader) {
+    unauthorizedOnce.set(key, 1);
+    return true;
+  }
+  return false;
+}
+
+function unauthorized(res) {
+  res.writeHead(401, real.withSecurityHeaders({ "Content-Type": "text/plain", "WWW-Authenticate": 'Bearer realm="nf-mock"' }));
+  res.end("Unauthorized\n");
+}
+
+function sendStatic(req, res, file, body) {
+  const etag = real.staticEtag(body);
+  const inm = String(req.headers["if-none-match"] || "");
+  if (inm && inm === etag) {
+    res.writeHead(304, real.withSecurityHeaders({ ETag: etag, "Cache-Control": real.staticCacheControl(path.extname(file)) }));
+    return res.end();
+  }
+  res.writeHead(200, real.withSecurityHeaders({
+    "Content-Type": TYPES[path.extname(file)] || "application/octet-stream",
+    "Cache-Control": real.staticCacheControl(path.extname(file)),
+    ETag: etag,
+  }));
+  return res.end(body);
+}
+
+function finishHookRun(key, run, events) {
+  const final = RUN_OUTCOME === "ABORTED" ? "STATE_ABORTED" : "STATE_SUCCESS";
+  real.finishRun(run, final, events, Date.now());
+  const list = hookRuns.get(key) || [];
+  const i = list.findIndex((r) => r.pid === run.pid);
+  if (i >= 0) list[i] = run;
+}
+
+async function startHookRun(appId, hookId, args) {
+  const key = `${appId}/${hookId}`;
+  const list = hookRuns.get(key) || [];
+  const pid = list.length + 1;
+  const run = real.makeRun(pid, args, [], Date.now(), "STATE_RUNNING");
+  hookRuns.set(key, [run, ...list]);
+  const finish = (events) => finishHookRun(key, run, events);
+  const delay = (fn) => (RUN_DELAY_MS > 0 ? setTimeout(fn, RUN_DELAY_MS) : queueMicrotask(fn));
+  if (EXECUTE_HOOKS) {
+    delay(() => {
+      executeHook({ base: MOCK_BASE(), hookId, args, options: installApp.options, nfAppDir: NF_APP_DIR })
+        .then((events) => finish(events.length ? events : ["execute: hook finished"]))
+        .catch((e) => finish([`execute: ${e.message}`]));
+    });
+  } else {
+    delay(() => finish(RUN_OUTCOME === "ABORTED" ? ["mock run: aborted"] : ["mock run: nothing executed"]));
+  }
+  return { pid: run.pid, groups: [""] };
+}
+
 // Let the fixture's front-door guard respond before Node rejects a large request line.
 const server = http.createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) => {
   // Model the request-line + header ceiling seen behind common NF front doors.
@@ -289,6 +360,7 @@ const server = http.createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) 
   }
   const url = new URL(req.url, `http://${req.headers.host}`);
   const p = url.pathname;
+  if (unauthorizedFor(p, req.headers.authorization)) return unauthorized(res);
   let body = "";
   for await (const chunk of req) body += chunk;
   let b = {};
@@ -358,19 +430,10 @@ const server = http.createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) 
     installApp.hooks = installApp.hooks.filter((h) => h.id !== id);
     return json(res, 200, { success: true });
   }
-  if (p === "/api/v1/apps/open-fdd/hooks/schema" && req.method === "POST") {
-    const opt = (installApp.options || []).find((o) => o.name === "engine");
-    const asked = String((opt && opt.value && (opt.value.string || opt.value)) || "duckdb").toLowerCase();
-    const id = asked === "timescale" ? "timescale" : "duckdb";
-    return json(res, 200, {
-      ok: true, skipped: id !== "timescale", engine: id,
-      engine_label: id === "timescale" ? "Timescale backend" : "DuckDB backend", engine_error: null,
-    });
-  }
   if (p === "/api/v1/apps/open-fdd/dependencies" && req.method === "PATCH") return json(res, 200, { success: true });
   if (p === "/api/v1/apps/open-fdd/restart" && req.method === "PATCH") return json(res, 200, { success: true });
   if (p === "/" || p === "/api/v1/apps/static/open-fdd") {
-    res.writeHead(302, real.withSecurityHeaders({ Location: APP_PREFIX }));
+    res.writeHead(301, real.withSecurityHeaders({ Location: APP_PREFIX }));
     return res.end();
   }
   if (p === `${APP_PREFIX}version.json`) {
@@ -383,16 +446,10 @@ const server = http.createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) 
     const rel = decodeURIComponent(p.slice(APP_PREFIX.length)) || "index.html";
     const file = path.join(STATIC, rel);
     if (!file.startsWith(STATIC) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
-      res.writeHead(404, real.withSecurityHeaders());
-      return res.end();
+      res.writeHead(404, real.withSecurityHeaders({ "Content-Type": "text/plain; charset=utf-8" }));
+      return res.end("Not Found\n");
     }
-  // Same security headers as the Caddy front door (deploy/nf-caddy/routes.caddy), so the CI ZAP
-  // scan of the mock reflects a production deployment.
-    res.writeHead(200, real.withSecurityHeaders({
-      "Content-Type": TYPES[path.extname(file)] || "application/octet-stream",
-      "Cache-Control": "no-store",
-    }));
-    return res.end(fs.readFileSync(file));
+    return sendStatic(req, res, file, fs.readFileSync(file));
   }
   if (p === "/api/v1/platform/info") return json(res, 200, real.platformInfo({ real: REAL_NF, version: "mock-3.10", timezone: REAL_NF ? "Etc/UTC" : "" }));
   if (p === "/api/v1/point/query") {
@@ -453,7 +510,11 @@ const server = http.createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) 
     return one ? json(res, 200, { schedule: one }) : real.grpcError(res, 404);   // NF: an empty application/grpc 404
   }
   if (p === "/api/v1/equipment/classes") return json(res, 200, real.recorded("equipment__classes"));   // empty list without a page size, total as a string
-  if (p === "/api/v1/point/updates/data") { res.writeHead(204, real.withSecurityHeaders()); return res.end(); }
+  if (p === "/api/v1/point/updates/data" && req.method === "GET") {
+    const wait = url.searchParams.get("wait") === "true";
+    if (wait) { res.writeHead(204, real.withSecurityHeaders()); return res.end(); }
+    return json(res, 200, []);
+  }
   // Real NF 3.10: GET /sites lists none until a site is configured, yet its totalCount still counts the model SITE records.
   if (p === "/api/v1/sites") return json(res, 200, REAL_NF ? { sites: [], totalCount: String(sites.length) } : { sites: sites.map((s) => ({ id: s.id, name: s.dis, latitude: s.lat, longitude: s.lon, timezone: s.tz })) });
   if (p === "/api/v1/bacnet/configuration") return json(res, 200, REAL_NF ? real.recorded("bacnet__configuration") : { ...real.recorded("bacnet__configuration"), deviceInstance: 54321, deviceName: "MockNF" });
@@ -478,9 +539,7 @@ const server = http.createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) 
     if (!hookIds.has(id) && !installApp.hooks.some((h) => h.id === id)) return real.grpcError(res, 404);   // unknown hook: empty 404
     const list = hookRuns.get(key) || [];
     if (!hook[3] && req.method === "POST") {
-      const run = real.makeRun(list.length + 1, b, ["mock run: nothing executed"]);
-      hookRuns.set(key, [run, ...list]);
-      return json(res, 200, { pid: run.pid, groups: [""] });
+      return json(res, 200, await startHookRun(hook[1], id, b));
     }
     if (hook[3] && req.method === "GET") {
       // page_size runs from page_offset, newest first; "results" stays {} unless include_results=true (events are in results).
@@ -493,6 +552,4 @@ const server = http.createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) 
   // Anything else is not an NF route (see nf-real.mjs unknownRoute): the web console for a GET, 405 otherwise.
   real.unknownRoute(res, req.method);
 });
-// MOCK_HOST=0.0.0.0 lets a container (e.g. a local ZAP scan) reach the mock; default stays loopback.
-const HOST = process.env.MOCK_HOST || "127.0.0.1";
 server.listen(PORT, HOST, () => console.log(`mock NF: http://${HOST}:${PORT}${APP_PREFIX}  (${records.length} records, ${DAYS} days)`));

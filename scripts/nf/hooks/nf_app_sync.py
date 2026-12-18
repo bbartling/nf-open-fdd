@@ -109,8 +109,12 @@ def load_env(path: Path) -> dict[str, str]:
     return out
 
 
-def env_problem(env: dict[str, str], where: str = "the env file") -> str | None:
+def env_problem(env: dict[str, str], where: str = "the env file", *, http_health: bool = False) -> str | None:
     """A short message when `env` cannot deploy (no console login), else None. Names variables, never values."""
+    if http_health:
+        if env.get("NF_CONSOLE_URL"):
+            return None
+        return f"NF_CONSOLE_URL missing from {where} (or pass --console)"
     if env.get("CONSOLE_USERNAME") and env.get("CONSOLE_PASSWORD"):
         if env.get("NF_CONSOLE_URL"):
             return None
@@ -2463,6 +2467,59 @@ def _level_for(avail: float, total: float | None, frac: float, floor: float) -> 
     return "WARN" if low else "PASS"
 
 
+def http_health_probes(c: Console, app_id: str) -> list[tuple[str, str, str]]:
+    """Read-only unauthenticated HTTP probes (no console login, no SSH). For IT smoke checks."""
+    out: list[tuple[str, str, str]] = []
+    code, _ = c.probe("/api/v1/platform/info")
+    if code == 200:
+        out.append(("PASS", "platform info", f"HTTP {code} without login"))
+    elif code in (401, 403):
+        out.append(("PASS", "platform info", f"HTTP {code} (reachable; login required)"))
+    elif code == 0:
+        out.append(("FAIL", "connectivity", "NF console URL not reachable over HTTP(S)"))
+        return out
+    else:
+        out.append(("WARN", "platform info", f"HTTP {code} (unexpected for /api/v1/platform/info)"))
+    code, hdrs = c.probe("/")
+    target = f"/api/v1/apps/static/{app_id}/"
+    if code in (301, 302, 303, 307, 308):
+        loc = urllib.parse.urlparse(hdrs.get("Location", "")).path
+        lvl = "PASS" if loc.rstrip("/") == target.rstrip("/") else "WARN"
+        out.append((lvl, "app redirect", f"HTTP {code} -> {loc or '(none)'}"))
+    elif code in (401, 403):
+        out.append(("PASS", "app redirect", f"HTTP {code} (front door reachable; redirect not checked without login)"))
+    elif code == 0:
+        out.append(("FAIL", "connectivity", "could not probe / on the console URL"))
+    else:
+        out.append(("WARN", "app redirect", f"HTTP {code} on / (no redirect)"))
+    static_code, _ = c.probe(target)
+    if static_code == 200:
+        out.append(("PASS", "app static", f"GET {target} HTTP 200"))
+    elif static_code in (401, 403):
+        out.append(("PASS", "app static", f"GET {target} HTTP {static_code} (behind login; normal on many sites)"))
+    elif static_code == 0:
+        out.append(("WARN", "app static", f"GET {target} not reachable"))
+    else:
+        out.append(("WARN", "app static", f"GET {target} HTTP {static_code}"))
+    return out
+
+
+def cmd_doctor_http_health(c: Console, m: dict) -> int:
+    """Doctor subset: HTTP reachability only. No writes and no console login."""
+    app_id = m["application"]["id"]
+    bad = 0
+
+    def line(level: str, what: str, text: str) -> None:
+        nonlocal bad
+        bad += level == "FAIL"
+        _safe_print(f"[{level}] {what}: {text}")
+
+    for lvl, what, text in http_health_probes(c, app_id):
+        line(lvl, what, text)
+    print("doctor (http-health): " + ("all checks passed" if not bad else f"{bad} check(s) failed"))
+    return 1 if bad else 0
+
+
 def host_health(c) -> list[tuple[str, str, str]]:
     """doctor lines (level, what, text) for host memory, disk and restarts. Levels: PASS, WARN or SKIP; never FAIL
     (a host reading never fails doctor). One read-only GET; nothing is written."""
@@ -2726,6 +2783,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--self-uninstalled", action="store_true",
                     help="prune-points: explicitly confirm this app was removed; permits its missing id in a "
                          "nonempty apps list (never bypasses an empty/invalid list or the dry-run default)")
+    ap.add_argument("--http-health", action="store_true",
+                    help="doctor: unauthenticated HTTP probes only (reachability and redirect); no console login")
     ap.add_argument("--wait", type=float, metavar="SECONDS",
                     help="run: how long to wait for each run (default: the hook's invokeTimeout + 60 s). "
                          "On timeout the run is reported as still running (exit 3) and is never re-started")
@@ -2760,7 +2819,8 @@ def main(argv: list[str] | None = None) -> int:
         env = {k: v for k, v in os.environ.items() if k.startswith(("NF_", "CONSOLE_"))}
         if not env:
             raise SystemExit(f"env file {a.env} not found (and no NF_/CONSOLE_ variables in the environment)")
-    problem = env_problem({**env, **({"NF_CONSOLE_URL": a.console} if a.console else {})}, str(a.env))
+    merged = {**env, **({"NF_CONSOLE_URL": a.console} if a.console else {})}
+    problem = env_problem(merged, str(a.env), http_health=(a.action == "doctor" and a.http_health))
     if problem:
         raise SystemExit(problem)
     console = a.console or env["NF_CONSOLE_URL"]
@@ -2770,7 +2830,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"pinned server certificate sha256={fp}")
     else:
         ctx = make_ssl_context(ca)
-    c = Console(console, env["CONSOLE_USERNAME"], env["CONSOLE_PASSWORD"], ctx)
+    c = Console(console, env.get("CONSOLE_USERNAME", ""), env.get("CONSOLE_PASSWORD", ""), ctx)
     m = manifest(a.manifest)
     a._environ = env
     if a.action == "status":
@@ -2790,6 +2850,8 @@ def main(argv: list[str] | None = None) -> int:
     if a.action == "remove-old":
         return cmd_remove_old(c, m, a.yes)
     if a.action == "doctor":
+        if a.http_health:
+            return cmd_doctor_http_health(c, m)
         return cmd_doctor(c, m, environ=env)
     if a.action == "prune-points":
         return cmd_prune_points(c, m, a.yes, a.stale_days, a.max_delete, self_uninstalled=a.self_uninstalled)

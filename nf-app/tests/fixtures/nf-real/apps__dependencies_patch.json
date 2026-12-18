@@ -1,0 +1,10 @@
+{
+  "id": "apps__dependencies_patch",
+  "request": { "method": "PATCH", "path": "/api/v1/apps/open-fdd/dependencies" },
+  "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "headers": { "cache-control": "no-store" },
+    "body": { "success": true }
+  }
+}

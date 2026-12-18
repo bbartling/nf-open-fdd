@@ -1,0 +1,11 @@
+{
+  "id": "point_updates__data",
+  "request": { "method": "GET", "path": "/api/v1/point/updates/data?uuids=00000000-0000-0000-0000-000000000000" },
+  "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "headers": { "cache-control": "no-store" },
+    "body": []
+  },
+  "note": "Synthetic recording: NF closes long-poll streams separately; without wait=true the body is an empty JSON array."
+}

@@ -16,9 +16,20 @@ See [DuckDB vs Timescale](editions.html). The app id is `open-fdd` (`nf-app/app.
 Install the app once. Build, test, and run installer commands from a PC. NF runs the
 installed app and hooks.
 
+## Primary supported install method
+
+The supported way to install or upgrade Open-FDD is from a **reviewed release checkout on a workstation**
+using `scripts/nf/hooks/nf_app_sync.py` against the NF console API (`doctor`, then `install`). The script is the
+installer: it authenticates with the **local console login**, uploads every file in `nf-app/app.json`, registers
+hooks, installs Node dependencies when needed, restarts the app, runs read-only checks, and can verify scheduled hooks.
+It does not build the app in the cloud; it syncs the tree you point it at. Pin each site to a tag or commit you have
+reviewed; do not float an unreviewed branch in production.
+
+Normal Online API keys and portal tunnels are for **read-only** agent access. They cannot replace `nf_app_sync.py install`.
+
 ## Choose an install route
 
-### Recommended workstation route
+### Recommended workstation route (`nf_app_sync.py`)
 
 Clone or download the repository on a workstation that can reach the NF console. The installer uses Python 3 and the
 standard library. It does not build the app. Prepare a protected environment file outside the repository and include
@@ -49,18 +60,62 @@ app, upload every file listed in `nf-app/app.json`, deploy each declared hook, i
 dependencies, and restart the app. This is a manual alternative, not a one-click app-store install. A partial upload
 is not a valid install.
 
-For a non-SSH or restricted-IT environment, ask the NF administrator to provide a temporary supported console route
-or to run the installer from an approved workstation. Hand off the backend, release or commit to pin, protected
-credentials location, required API access, and verification checklist. Do not ask IT to open field-device protocols
-or expose the console to the public internet. See [Security](security.html).
+For a restricted-IT environment, ask the NF administrator for a reachable **HTTPS console URL** on the site LAN or an
+approved forward, or to run `nf_app_sync.py` from an approved workstation. Hand off the backend choice, release or
+commit to pin, protected credentials location, and the verification checklist below. Do not ask IT to open field-device
+protocols or expose the console to the public internet. See [Security](security.html).
 
 ## Reach NF safely
 
-The workstation must reach the NF console over the site LAN, an approved VPN, or a temporary SSH forward. If the
-console is behind a TLS proxy, trust its certificate with the installer CA-file or certificate-pin option. Do not
-disable certificate verification. Use the front-door URL that the workstation can reach and confirm that the proxy
-and NF accept the same console login. Plain HTTP is for a trusted local network only. On that front door the dashboard and its read-only GETs are open; the console and writes ask for the login, and cancelling it does not show the console. The portal API key path is for
-reads and is not a deployment route.
+The workstation needs only **HTTPS (or HTTP on a trusted LAN) to the NF console front door**—the same URL you open in
+a browser for the NF dashboard. No host SSH, fixed NF loopback port, or reverse-proxy admin access is required on the
+install machine. If the console sits behind TLS inspection or a private CA, trust that certificate with the installer
+`--ca-file` or `--pin-server-cert` option; do not disable verification. Use one front-door URL end to end: the proxy and
+NF must accept the same console username and password. Plain HTTP is for a trusted local network only. Read-only GETs
+such as `GET /api/v1/platform/info` are often open; installs and writes require the console login. The portal API key
+path is read-only and is not a deployment route.
+
+## Git-URL install (NF `gitUrl` field)
+
+NF applications may carry a `gitUrl` in the app list, but **Open-FDD does not treat git-URL install as a supported
+path**. A git checkout does not select the DuckDB versus Timescale file layout: both backends share the same `open-fdd`
+app id and the same `nf-app/app.json` manifest; the engine comes from the app option `timescale` (unset = DuckDB).
+Release zips built by this repository (`open-fdd-<version>-duckdb.zip` and `open-fdd-<version>-timescale.zip`) match
+what `nf_app_sync.py` pushes. If NF is pointed at a git tag, you still must set options (engine, coordinates, weather)
+and install Node dependencies the same way as a manual upload. Prefer `nf_app_sync.py install` from a pinned tag or the
+published zip so `doctor`, stamping, and rollback match this documentation.
+
+## Non-SSH / IT-department setup
+
+When installers cannot SSH to the NF host, IT only needs to allow **outbound HTTPS from the approved workstation to the
+NF console URL** (and optionally allow the operator to store `CONSOLE_USERNAME` / `CONSOLE_PASSWORD` in a protected
+env file off the repository). No inbound ports on the workstation and no shell on the NF box are required for install.
+
+Smoke-check reachability **without console credentials** using HTTP probes only:
+
+```bash
+python3 scripts/nf/hooks/nf_app_sync.py --console https://<nf-console-host> --http-health nf-app/app.json
+```
+
+`--http-health` runs read-only `GET` probes (`/api/v1/platform/info`, `/`, and the app static prefix). It never logs in,
+never writes, and exits non-zero only on connectivity failure. Follow with the full `doctor` and `install` once
+credentials are available.
+
+Optional Timescale schema work may still need a database route from an approved role (`psql` or the in-box `schema`
+hook); that is separate from reaching the NF console.
+
+## Install verification matrix
+
+| Method | Who runs it | Needs console login | Needs host SSH | Health check without SSH |
+|---|---|---|---|---|
+| `nf_app_sync.py install` (primary) | Workstation with repo or zip | Yes | No | `--http-health` then `doctor` |
+| `nf_app_sync.py push` / upgrade | Same | Yes | No | `doctor` after push |
+| Release zip + `install` | Same | Yes | No | same as install |
+| NF MCP manual upload | Operator in console | Yes (console session) | No | Open app URL in browser + `doctor` |
+| Git URL on NF app only | Not recommended | Yes | No | `doctor` only after files exist |
+
+Parquet history migration when retiring `open-fdd-duckdb` still needs host file access (SSH or an operator copy); console-only
+install cannot move Parquet folders.
 
 ## Timescale option and schema preflight
 
@@ -221,10 +276,12 @@ write to HVAC controllers or other field devices.
 
 ## Troubleshooting
 
-Run `doctor` from the release checkout with the protected console environment file.
+Run `doctor` from the release checkout with the protected console environment file (or `--http-health` first when
+credentials are not available yet).
 
 ```bash
 python3 scripts/nf/hooks/nf_app_sync.py --env <protected-env-file> doctor nf-app/app.json
+python3 scripts/nf/hooks/nf_app_sync.py --console https://<nf-console-host> --http-health nf-app/app.json
 ```
 
 Use the named failure to choose the next check.

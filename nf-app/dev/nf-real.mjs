@@ -3,14 +3,30 @@
 // Contract tests (nf-app/tests/nf-real-contract.test.mjs) replay the recordings against the mock.
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const FIXTURE_DIR = path.join(HERE, "..", "tests", "fixtures", "nf-real");
 
+/** Parsed fixture `{ id, request, response }`. */
+export function loadFixture(id) {
+  return JSON.parse(fs.readFileSync(path.join(FIXTURE_DIR, `${id}.json`), "utf8"));
+}
+
 /** The recorded response body of fixture `id` (a fresh copy every call). */
 export function recorded(id) {
-  return JSON.parse(fs.readFileSync(path.join(FIXTURE_DIR, `${id}.json`), "utf8")).response.body;
+  const body = loadFixture(id).response.body;
+  return typeof body === "object" && body !== null ? JSON.parse(JSON.stringify(body)) : body;
+}
+
+/** Recorded response metadata (`status`, `contentType`, optional `headers`, `body`). */
+export function recordedResponse(id) {
+  const { response } = loadFixture(id);
+  const headers = response.headers ? { ...response.headers } : {};
+  const body = typeof response.body === "object" && response.body !== null
+    ? JSON.parse(JSON.stringify(response.body)) : response.body;
+  return { status: response.status, contentType: response.contentType, headers, body };
 }
 
 const LAYERS = recorded("layers__list").layers;
@@ -32,6 +48,19 @@ export const SECURITY_HEADERS = {
 };
 export function withSecurityHeaders(extra = {}) {
   return { ...SECURITY_HEADERS, ...extra };
+}
+
+/** NF 3.10 static cache policy for app files under /api/v1/apps/static/<id>/. */
+export function staticCacheControl(ext) {
+  const e = String(ext || "").toLowerCase();
+  if (e === ".js" || e === ".mjs" || e === ".css") return "max-age=3600, must-revalidate";
+  if (e === ".json" || e === ".html") return "max-age=300";
+  return "max-age=300";
+}
+
+/** Weak ETag NF uses for static app bytes. */
+export function staticEtag(body) {
+  return `"${crypto.createHash("sha256").update(body).digest("hex").slice(0, 16)}"`;
 }
 
 // ---- errors NF's gateway sends ---------------------------------------------------------------------
@@ -97,17 +126,38 @@ export const bucketTs = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 
 // ---- hooks -------------------------------------------------------------------------------------------
 /** A hook run as NF lists it. int64 fields are strings ("pid", "invocationCount"), "results" is keyed by group ("")
  *  and empty unless include_results=true, events are newest first. A hook that answers ok:false is still STATE_SUCCESS. */
-export function makeRun(pid, args, events, now = Date.now()) {
+export function makeRun(pid, args, events, now = Date.now(), state = "STATE_SUCCESS", message = "") {
   const t = (ms) => `${new Date(ms).toISOString().slice(0, 23)}000000Z`;     // nine fractional digits, like NF
   const start = now - 1000;
+  const running = state === "STATE_RUNNING" || state === "STATE_ENQUEUED" || state === "STATE_SCHEDULED";
+  const end = running ? "" : t(now);
+  const groupState = state === "STATE_ABORTED" ? "STATE_ABORTED" : (running ? state : "STATE_SUCCESS");
+  const evts = events.map((message) => ({ ts: new Date(now).toISOString(), message }));
   return {
-    hookId: "", pid: String(pid), state: "STATE_SUCCESS", message: "", trigger: "TRIGGER_REQUEST",
-    startTime: t(start), endTime: t(now), args: args || {},
-    results: { "": { endTime: t(now), state: "STATE_SUCCESS", invocationCount: "0", returnValue: "",
-      events: events.map((message) => ({ ts: new Date(now).toISOString(), message })),
-      startTime: t(start), enqueuedTime: t(start - 2), group: "", pid: String(pid), taskUuid: "", args: {}, runtimePid: 1000 } },
+    hookId: "", pid: String(pid), state, message, trigger: "TRIGGER_REQUEST",
+    startTime: t(start), endTime: end, args: args || {},
+    results: { "": { endTime: end, state: groupState, invocationCount: "0", returnValue: "",
+      events: evts, startTime: t(start), enqueuedTime: t(start - 2), group: "", pid: String(pid),
+      taskUuid: "", args: {}, runtimePid: 1000 } },
     version: "", enqueuedTime: t(start - 2), stats: { 6: "1" },
   };
+}
+
+/** Finish a running hook run the way NF does after success or an invoke timeout abort. */
+export function finishRun(run, finalState, events, now = Date.now()) {
+  const t = (ms) => `${new Date(ms).toISOString().slice(0, 23)}000000Z`;
+  const message = finalState === "STATE_ABORTED" ? "timeout exceeded" : run.message || "";
+  const end = t(now);
+  const evts = events.map((message) => ({ ts: new Date(now).toISOString(), message }));
+  const groupState = finalState === "STATE_ABORTED" ? "STATE_ABORTED" : "STATE_SUCCESS";
+  run.state = finalState;
+  run.message = message;
+  run.endTime = end;
+  const g = run.results[""];
+  g.endTime = end;
+  g.state = groupState;
+  g.events = evts.concat(g.events || []);
+  return run;
 }
 /** Hook ids an installed Open-FDD app really has (from the manifests). Invoking any other id is a 404. */
 export function manifestHookIds(root) {
