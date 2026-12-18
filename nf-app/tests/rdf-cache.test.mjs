@@ -38,6 +38,34 @@ test("RDF cache returns the same turtle without regenerating when model tags unc
   }
 });
 
+test("buildTurtle returns fromCache on second call with same model", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "openfdd-rdf-build-"));
+  const recs = [
+    { uuid: "s1", name: "S", pointType: "SITE", attrs: { id: "s", markers: "site" } },
+    { uuid: "p1", name: "T", pointType: "POINT", attrs: { siteRef: "s", markers: "point,sensor,temp,his", kind: "Number", unit: "degC" } },
+  ];
+  const http = {
+    post: async (_url, body) => {
+      const site = body.structuredQuery?.field?.text;
+      const out = body.layer === "model"
+        ? recs.filter((r) => r.pointType !== "POINT")
+        : recs.filter((r) => r.pointType === "POINT" && (!site || r.attrs.siteRef === site));
+      return { data: { points: out, totalCount: out.length } };
+    },
+  };
+  const sdk = { http, config: {} };
+  try {
+    const a = await rdf.buildTurtle(sdk, { rdfCacheDir: dir, nfBase: "" }, {});
+    assert.ok(a.turtle.includes("@prefix"));
+    assert.equal(a.fromCache, false);
+    const b = await rdf.buildTurtle(sdk, { rdfCacheDir: dir, nfBase: "" }, {});
+    assert.equal(b.fromCache, true);
+    assert.equal(b.turtle, a.turtle);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("cacheDirOf resolves hook arg and env", () => {
   const a = rdf.cacheDirOf({ rdfCacheDir: "/tmp/rdf-test" }, {});
   assert.match(a, /rdf-test$/);
