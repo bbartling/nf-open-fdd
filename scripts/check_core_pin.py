@@ -29,6 +29,7 @@ CORE_GENERATED = (
     "nf-app/rules/pack-*.json",
     "nf-app/static/roles/*",
     "nf-app/rules/analytics/*",
+    "nf-app/rules/analytics/fragments/*",
     "nf-app/static/motor-roles.js",
     "nf-app/static/plot-spec-data.js",
     "nf-app/timescale/core.sql",

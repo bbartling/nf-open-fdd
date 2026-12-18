@@ -23,8 +23,29 @@ const ECON_DIAG_DT_MIN_C = 10.0 * 5.0 / 9.0;
 const BAS_WEB_BAND_C = 2.0;
 
 const templates = {};
+const analyticsFragments = {};
+const FRAGMENT_DIR = path.join(TEMPLATE_DIR, "fragments");
+
+function analyticsFragment(name) {
+  if (!analyticsFragments[name]) {
+    analyticsFragments[name] = fs.readFileSync(path.join(FRAGMENT_DIR, `${name}.sql`), "utf8").replace(/\r\n/g, "\n");
+  }
+  return analyticsFragments[name];
+}
+
+function expandAnalyticsIncludes(text, sourceName) {
+  return text.replace(/\{\{>\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g, (_, name) => {
+    const body = analyticsFragment(name).replace(/^\s*(?:--[^\n]*\n)*/m, "");
+    if (/\{\{>/.test(body)) throw new Error(`${sourceName}: nested analytics fragment ${name}`);
+    return body.replace(/\s+$/, "");
+  });
+}
+
 function template(name) {
-  if (!templates[name]) templates[name] = fs.readFileSync(path.join(TEMPLATE_DIR, `${name}.sql`), "utf8").replace(/\r\n/g, "\n");
+  if (!templates[name]) {
+    const raw = fs.readFileSync(path.join(TEMPLATE_DIR, `${name}.sql`), "utf8").replace(/\r\n/g, "\n");
+    templates[name] = expandAnalyticsIncludes(raw, name);
+  }
   return templates[name];
 }
 
@@ -328,7 +349,7 @@ function renderBasWebTemplate(name, engine, pairs, { siteId = "local", bandC = B
  * An in-process database with fdd.point + fdd.input_sample (a view over fdd.sample_store). samples: [[pointKey, tsMs,
  * value]] (SI, UTC ms). Returns { engine, query(sql) -> rows, close() }. SQLite stores integer ms; PGlite timestamptz.
  */
-async function openDuckCore(points, samples, siteId, config = {}) {
+async function openDuckCore(points, samples, siteId, config) {
   let api;
   try { api = await import("@duckdb/node-api"); }
   catch (e) {
@@ -336,8 +357,6 @@ async function openDuckCore(points, samples, siteId, config = {}) {
     /** @type {any} */ (err).code = "OPENFDD_DUCKDB_UNAVAILABLE";
     throw err;
   }
-  // The same validated options as the engines (engines.js duckDbOptions): the opt-in memory_limit and threads, env fallbacks and
-  // the fixed offline / no-disk settings. No default cap: unset means DuckDB's own defaults.
   const instance = await api.DuckDBInstance.create(":memory:", duckDbOptions(config || {}));
   const conn = await instance.connect();
   const num = (v) => (typeof v === "bigint" ? Number(v) : typeof v === "object" && v && typeof v.toDouble === "function" ? v.toDouble() : v);
@@ -366,9 +385,10 @@ async function openDuckCore(points, samples, siteId, config = {}) {
 }
 
 /**
- * @param {string} engine @param {any[]} points @param {any[]} samples
- * @param {{siteId?: string, config?: {memoryLimit?: string, threads?: number | string}}} [o] config = the engines' opt-in DuckDB options
- *   (app options duckdbMemoryLimit / duckdbThreads, env OPENFDD_DUCKDB_*); passed explicitly, there is no module default.
+ * @param {string} engine
+ * @param {object[]} points
+ * @param {Array} samples
+ * @param {{ siteId?: string, config?: { memoryLimit?: string, threads?: number } }} [opts]
  */
 async function openCore(engine, points, samples, { siteId = "local", config } = {}) {
   if (engine !== "duckdb") {
@@ -625,9 +645,13 @@ function webMaxAgeMs(t, bas, web) {
 /**
  * BAS vs web outdoor air from one aligned grid g = { t, cols: { bas, web } } (degC): the paired samples
  * (bas_vs_web_points.sql) and their statistics (bas_vs_web_oat.sql). Returns { rows: [{t, bas, web, d}], band,
- * stats: { n, bias, mae, maxAbs, withinBand } }. maxAgeMs overrides the as-of limit (default webMaxAgeMs); dbConfig = opt-in DuckDB caps.
+ * stats: { n, bias, mae, maxAbs, withinBand } }. maxAgeMs overrides the as-of limit (default webMaxAgeMs).
+ * @param {string} engine
+ * @param {{ t: number[], cols: Record<string, (number | null)[]> }} g
+ * @param {{ bandC?: number, maxAgeMs?: number | null, dbConfig?: { memoryLimit?: string, threads?: number } }} [opts]
  */
-async function basFromGrid(engine, g, { bandC = BAS_WEB_BAND_C, maxAgeMs = null, dbConfig = undefined } = {}) {
+async function basFromGrid(engine, g, opts = {}) {
+  const { bandC = BAS_WEB_BAND_C, maxAgeMs = null, dbConfig } = opts;
   const t = g.t, empty = { rows: [], band: bandC, stats: { n: 0, bias: null, mae: null, maxAbs: null, withinBand: null } };
   const bas = g.cols.bas || [], web = g.cols.web || [];
   const samples = [];
