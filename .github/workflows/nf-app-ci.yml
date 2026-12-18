@@ -78,7 +78,7 @@ jobs:
           OPENFDD_PYTHON: python3
         run: |
           # the SQL analytics tests call the core's Python renderers / runner (open_fdd.analytics imports pandas)
-          python3 -m pip install --quiet pytest pandas numpy pyyaml 'duckdb>=2.0.1' requests jsonschema rdflib
+          python3 -m pip install --quiet pytest pandas numpy pyyaml 'duckdb>=2.0.1' requests jsonschema rdflib pyoxigraph==0.5.13
           node --test nf-app/tests/*.test.mjs
           python3 -m pytest -q tests
           node --test nf-app/timescale/test/bounds.test.mjs
