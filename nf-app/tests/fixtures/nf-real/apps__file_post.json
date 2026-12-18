@@ -1,0 +1,11 @@
+{
+  "id": "apps__file_post",
+  "request": { "method": "POST", "path": "/api/v1/apps/open-fdd/files/static/version.json", "body": "eyJ2ZXJzaW9uIjoiNS4xLjAifQ==" },
+  "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "headers": { "cache-control": "no-store" },
+    "body": { "success": true }
+  },
+  "note": "Body is base64 JSON; generic placeholder from installer tests."
+}

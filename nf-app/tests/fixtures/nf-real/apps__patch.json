@@ -1,0 +1,10 @@
+{
+  "id": "apps__patch",
+  "request": { "method": "PATCH", "path": "/api/v1/apps/open-fdd", "body": { "updateMask": ["options"], "options": [{ "name": "version", "value": { "string": "5.1.0" } }] } },
+  "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "headers": { "cache-control": "no-store" },
+    "body": { "success": true }
+  }
+}

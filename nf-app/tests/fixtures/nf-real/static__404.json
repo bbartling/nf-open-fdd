@@ -1,0 +1,11 @@
+{
+  "id": "static__404",
+  "request": { "method": "GET", "path": "/api/v1/apps/static/open-fdd/no-such-asset.js" },
+  "response": {
+    "status": 404,
+    "contentType": "text/plain",
+    "headers": {},
+    "body": "Not Found\n"
+  },
+  "note": "Synthetic recording: missing static assets answer text/plain."
+}
