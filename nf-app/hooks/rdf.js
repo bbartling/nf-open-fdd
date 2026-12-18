@@ -54,15 +54,16 @@ function baseOf(args = {}, shared = loadShared()) {
   return shared.rdfBaseOf();
 }
 
-/** Cache directory: hook arg, env OPENFDD_RDF_CACHE_DIR, app option rdfCacheDir, else under OPENFDD_APP_DATA (or cwd). */
+/** Cache directory when configured (hook arg, env, or app option rdfCacheDir); null disables persistence. */
 function cacheDirOf(args = {}, config = {}) {
+  if (args.noCache === true || args.cache === false) return null;
   const fromArg = args.rdfCacheDir != null && String(args.rdfCacheDir).trim();
   if (fromArg) return path.resolve(String(fromArg));
   if (process.env.OPENFDD_RDF_CACHE_DIR) return path.resolve(process.env.OPENFDD_RDF_CACHE_DIR);
   const cfg = normalizeConfig(config || {});
   if (cfg.rdfCacheDir) return path.resolve(String(cfg.rdfCacheDir));
-  const root = process.env.OPENFDD_APP_DATA ? path.resolve(process.env.OPENFDD_APP_DATA) : path.resolve('.open-fdd-data');
-  return path.join(root, 'rdf-cache');
+  if (process.env.OPENFDD_APP_DATA) return path.join(path.resolve(process.env.OPENFDD_APP_DATA), 'rdf-cache');
+  return null;
 }
 
 const byUuid = (a, b) => String(a.uuid || '').localeCompare(String(b.uuid || ''));
@@ -73,6 +74,7 @@ function modelTagHash(model, base, nfBase = '') {
   const point = (p) => ({
     uuid: p.uuid, name: p.name, dis: p.dis, equipRef: p.equipRef, siteRef: p.siteRef, deviceRef: p.deviceRef,
     tags: p.tags, unit: p.unit, kind: p.kind, cls: p.cls,
+    ofddRole: ((p.rec || {}).attrs || {}).ofddRole || '',
   });
   const payload = {
     base, nfBase: nfBase || '',
@@ -133,13 +135,13 @@ async function buildTurtle(sdk, args = {}, config = {}) {
   const nfBase = args.nfBase || '';
   const modelTag = modelTagHash(model, base, nfBase);
   const dir = cacheDirOf(args, config);
-  const cached = readCachedTurtle(dir, modelTag, base, nfBase);
+  const cached = dir ? readCachedTurtle(dir, modelTag, base, nfBase) : null;
   if (cached) {
     return { model, turtle: cached.turtle, base, shared, snapshot: cached.snapshot, modelTag, cacheDir: dir, fromCache: true };
   }
   const { turtle } = shared.modelToTurtle(model, base, { nfBase });
   const snapshot = crypto.createHash('sha256').update(turtle).digest('hex');
-  writeCachedTurtle(dir, modelTag, { base, nfBase, turtle, built_at: new Date().toISOString() });
+  if (dir) writeCachedTurtle(dir, modelTag, { base, nfBase, turtle, built_at: new Date().toISOString() });
   return { model, turtle, base, shared, snapshot, modelTag, cacheDir: dir, fromCache: false };
 }
 
