@@ -10,10 +10,10 @@
 // the app's own option, so the check happens there and only the schema fields leave NF.
 //
 // READ ONLY, enforced by the database: BEGIN TRANSACTION READ ONLY ... ROLLBACK. It never installs or upgrades a schema.
-// It returns { ok, installed, required, core_ok, core_version, core_shape, point_legacy, point_modern,
-// config_legacy, config_modern } (core_ok = fdd.point, fdd.rule_result, fdd.rule_config and fdd.input_sample exist;
-// core_shape is legacy, modern, mixed or empty). ok is false when rows are mixed and core_version is still
-// below 5, so a later core.sql is not applied over data it would have to refuse. Never a
+// It returns { ok, installed, required, core_ok, core_version, core_required, core_shape, point_legacy, point_modern,
+// config_legacy, config_modern } (core_ok = core tables exist and fdd.schema_meta is at least core_required;
+// core_shape is legacy, modern, mixed or empty). ok is false when the core migration is behind, or when rows are
+// mixed and core_version is still below core_required, so core.sql is not applied over data it would refuse. Never a
 // host, user, password or connection string; a failure carries the error text with the connection redacted.
 const settings = require('./lib/settings.js');
 const ts = require('./lib/timescale.js');
@@ -54,16 +54,26 @@ async function handle({ sdk, config: rawConfig = {}, client: given, loadDuckdb }
     let coreOk = false;
     try {
       installed = await ts.schemaVersion(client);
-      coreOk = installed >= ts.SCHEMA_VERSION && await ts.coreOk(client);
+      const tablesOk = installed >= ts.SCHEMA_VERSION && await ts.coreOk(client);
       const status = await ts.coreMigrationStatus(client);
-      const blocked = status.shape === 'mixed' && !(status.core_version >= ts.CORE_VERSION);
-      return done({
-        ok: installed >= ts.SCHEMA_VERSION && coreOk && !blocked,
-        installed, required: ts.SCHEMA_VERSION, core_ok: coreOk,
-        core_version: status.core_version, core_shape: status.shape,
+      const coreRequired = ts.CORE_VERSION;
+      const cv = status.core_version;
+      const blocked = status.shape === 'mixed' && !(cv != null && cv >= coreRequired);
+      const coreBehind = tablesOk && (cv == null || cv < coreRequired);
+      coreOk = tablesOk && !coreBehind;
+      const reportedCv = cv != null ? cv : (status.shape !== 'mixed' && tablesOk ? 0 : null);
+      /** @type {any} */
+      const body = {
+        ok: tablesOk && coreOk && !blocked,
+        installed, required: ts.SCHEMA_VERSION, core_ok: coreOk, core_required: coreRequired,
+        core_version: reportedCv, core_shape: status.shape,
         point_legacy: status.point_legacy, point_modern: status.point_modern,
         config_legacy: status.config_legacy, config_modern: status.config_modern,
-      });
+      };
+      if (coreBehind && !blocked) {
+        body.error = `Timescale schema version ${installed} is current, but fdd.schema_meta core_version is ${reportedCv ?? 'missing'} (0 = table missing); this release requires ${coreRequired}. Run nf-app/timescale/core.sql, adapter_nf.sql and install.sql as installer/owner`;
+      }
+      return done(body);
     } finally { await client.query('ROLLBACK'); }
   } catch (e) {
     let text = settings.redact((e && e.message) || e, conn);
