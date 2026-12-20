@@ -2,8 +2,8 @@
 //
 // Each run, for every Haystack equip in NF's model layer:
 //   1. bind rule roles to the equip's points (static/fdd.js — the exact code the FDD tab runs)
-//   2. read the bound points' history from NF, resampled server side to the pack's grid
-//      (GET /api/v1/point/data …&window=300s&method=AVERAGE) for the trailing window
+//   2. read the bound points' history from NF for the trailing window (DuckDB: Parquet at source sample times;
+//      Timescale: fdd.input_sample at source sample times; NF's resample API still buckets duckdb's fetchHistory map)
 //      (values are brought to the role's declared scale first: SI by unit, fraction 0-1, boolean 0/1; see siPlan)
 //   3. run every runnable rule of the SQL pack (sql/fdd → rules/pack-*.json) in an
 //      embedded engine: server-side Node DuckDB (@duckdb/node-api) over Parquet, or Timescale on the Timescale build.

@@ -7,11 +7,13 @@
 //
 // Why it is a hook: the database is usually on the NF host's loopback, so the installer workstation (nf_app_sync.py
 // install / doctor) can neither reach it nor needs a PostgreSQL client. The hook already runs next to the database with
-// the app's own option, so the check happens there and only four fields leave NF.
+// the app's own option, so the check happens there and only the schema fields leave NF.
 //
 // READ ONLY, enforced by the database: BEGIN TRANSACTION READ ONLY ... ROLLBACK. It never installs or upgrades a schema.
-// It returns { ok, installed, required, core_ok, core_version, core_required } (core_ok = fdd.point, fdd.rule_result,
-// fdd.rule_config and fdd.input_sample exist AND fdd.schema_meta core_version >= core_required, #30) (or { ok: true, skipped, reason } when Timescale is not selected) and never a
+// It returns { ok, installed, required, core_ok, core_version, core_shape, point_legacy, point_modern,
+// config_legacy, config_modern } (core_ok = fdd.point, fdd.rule_result, fdd.rule_config and fdd.input_sample exist;
+// core_shape is legacy, modern, mixed or empty). ok is false when rows are mixed and core_version is still
+// below 5, so a later core.sql is not applied over data it would have to refuse. Never a
 // host, user, password or connection string; a failure carries the error text with the connection redacted.
 const settings = require('./lib/settings.js');
 const ts = require('./lib/timescale.js');
@@ -49,21 +51,20 @@ async function handle({ sdk, config: rawConfig = {}, client: given, loadDuckdb }
     if (!client) client = await ts.connect(conn);
     await client.query('BEGIN TRANSACTION READ ONLY');
     let installed;
-    let coreVersion = 0;
     let coreOk = false;
     try {
       installed = await ts.schemaVersion(client);
-      coreVersion = await ts.coreVersion(client);
-      coreOk = installed >= ts.SCHEMA_VERSION && coreVersion >= ts.CORE_VERSION && await ts.coreOk(client);
+      coreOk = installed >= ts.SCHEMA_VERSION && await ts.coreOk(client);
+      const status = await ts.coreMigrationStatus(client);
+      const blocked = status.shape === 'mixed' && !(status.core_version >= ts.CORE_VERSION);
+      return done({
+        ok: installed >= ts.SCHEMA_VERSION && coreOk && !blocked,
+        installed, required: ts.SCHEMA_VERSION, core_ok: coreOk,
+        core_version: status.core_version, core_shape: status.shape,
+        point_legacy: status.point_legacy, point_modern: status.point_modern,
+        config_legacy: status.config_legacy, config_modern: status.config_modern,
+      });
     } finally { await client.query('ROLLBACK'); }
-    /** @type {any} */
-    const out = { ok: installed >= ts.SCHEMA_VERSION && coreOk, installed, required: ts.SCHEMA_VERSION, core_ok: coreOk,
-      core_version: coreVersion, core_required: ts.CORE_VERSION };
-    if (coreVersion < ts.CORE_VERSION) {
-      out.error = `fdd.schema_meta core_version ${coreVersion} (0 = table missing); this release requires ${ts.CORE_VERSION}. `
-        + 'Run timescale/core.sql, adapter_nf.sql and install.sql as the installer role (or one fdd run with installer-role credentials)';
-    }
-    return done(out);
   } catch (e) {
     let text = settings.redact((e && e.message) || e, conn);
     for (const v of endpointParts(conn)) {     // a driver error may name the endpoint
@@ -77,13 +78,13 @@ async function handle({ sdk, config: rawConfig = {}, client: given, loadDuckdb }
 
 /** Host, user and database of a connection, from its fields or its postgres:// URL (for redacting driver errors). */
 function endpointParts(/** @type {any} */ conn) {
-  if (!conn || typeof conn !== 'object') return [];
-  const out = [conn.host, conn.user, conn.database];
+  if (!conn) return [];
+  const out = [conn.host, conn.user, conn.database].filter(Boolean);
   if (conn.connectionString) {
     try {
-      const u = new URL(String(conn.connectionString));
-      out.push(u.hostname, decodeURIComponent(u.username), decodeURIComponent(u.pathname.replace(/^\//, '')));
-    } catch (_) { /* not a URL: the fields above only */ }
+      const u = new URL(conn.connectionString);
+      out.push(u.hostname, u.username, u.pathname.replace(/^\//, ""));
+    } catch { /* not a URL */ }
   }
   return out.filter(Boolean).map(String).sort((x, y) => y.length - x.length);
 }

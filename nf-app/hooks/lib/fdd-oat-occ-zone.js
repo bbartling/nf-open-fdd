@@ -122,7 +122,7 @@ function siteZoneFraction({ http, engine, model, shared, siteId, band, from, to,
         }
         return rows;
       };
-      const grid = epochGrid(from, to, step);   // the epoch buckets loadHistory's time_bucket (Timescale) and NF's resample (DuckDB) use
+      const grid = epochGrid(from, to, step);   // zone fraction SQL grid; equip history stays on raw source timestamps
       // One scope = the zones it serves (list.length, also those with no sample) and the share of them that must report:
       // a time step with fewer valid zones is unknown (null), never a 0 or 100 decided by one zone. Steps with no valid zone
       // at all are not "dropped" (nothing reported); dropped counts steps where some zones reported but too few.

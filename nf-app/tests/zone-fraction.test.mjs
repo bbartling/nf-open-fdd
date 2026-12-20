@@ -219,8 +219,12 @@ test("pre-pass grid is on epoch poll buckets even when the window start is not (
   assert.equal(z.pick(model.equips.find((e) => e.attrs.id === "VAV-1")).at(FROM + 7e3), 0.5, "the first run-grid row is not null");
   // the Timescale writer then finds the bucketed history timestamps
   const hist = [new Date(FROM + 300e3), new Date(FROM + 600e3)];
-  const client = scriptedClient({ "SELECT DISTINCT timestamp_utc FROM pg_temp.history": { rows: hist.map((d) => ({ timestamp_utc: d })) },
-    "UPDATE pg_temp.history": (params) => ({ rows: [], rowCount: params[1].length }) });
+  const client = scriptedClient({
+    "FROM pg_temp.history WHERE equipment_id": {
+      rows: hist.map((d) => ({ ts_key: d.toISOString(), timestamp_utc: d })),
+    },
+    "UPDATE pg_temp.history": (params) => ({ rows: [], rowCount: params[1].length }),
+  });
   const tse = await engines.createEngine({ kind: "timescale", pack: { rules: {}, contract: { history: [] } }, client });
   assert.equal(await tse.zoneFraction("AHU-1", z.pick(model.equips[0]).at), 2);
 });
@@ -279,10 +283,10 @@ function scriptedClient(script = {}) {
   return { log, async query(sql, params = []) {
     const s = String(sql);
     log.push({ sql: s, params });
+    if (s.includes("to_regprocedure")) return { rows: [{ fn: "fdd.core_migration_status()", conf: "openfdd.config", meta: "fdd.schema_meta", point: "fdd.point", cfg: "fdd.rule_config" }] };
+    if (s.includes("fdd.core_migration_status()")) return { rows: [{ schema_version: ts.SCHEMA_VERSION, core_version: ts.CORE_VERSION, point_legacy: 0, point_modern: 0, config_legacy: 0, config_modern: 0, shape: "empty" }] };
     if (s.includes("to_regclass('openfdd.config')")) return { rows: [{ r: "openfdd.config" }] };
-    if (s.includes("FROM openfdd.config WHERE key = 'schema_version'")) return { rows: [{ value: ts.SCHEMA_VERSION }] };
-    if (s.includes("to_regclass('fdd.schema_meta')")) return { rows: [{ meta: "fdd.schema_meta" }] };
-    if (s.includes("FROM fdd.schema_meta")) return { rows: [{ core_version: ts.CORE_VERSION }] };
+    if (s.includes("SELECT value FROM openfdd.config WHERE key = 'schema_version'")) return { rows: [{ value: ts.SCHEMA_VERSION }] };
     for (const [needle, res] of Object.entries(script)) if (s.includes(needle)) return typeof res === "function" ? res(params) : res;
     return { rows: [], rowCount: 0 };
   } };
@@ -309,16 +313,35 @@ test("timescale engine: zoneSatisfiedFraction loads the two session tables, runs
 
 test("timescale engine: zoneFraction updates only the rows whose fraction is known", async () => {
   const t1 = new Date("2026-11-05T00:00:00Z"), t2 = new Date("2026-11-05T00:05:00Z");
-  const client = scriptedClient({ "SELECT DISTINCT timestamp_utc FROM pg_temp.history": { rows: [{ timestamp_utc: t1 }, { timestamp_utc: t2 }] },
-    "UPDATE pg_temp.history": { rows: [], rowCount: 1 } });
+  const client = scriptedClient({
+    "FROM pg_temp.history WHERE equipment_id": {
+      rows: [{ ts_key: t1.toISOString(), timestamp_utc: t1 }, { ts_key: t2.toISOString(), timestamp_utc: t2 }],
+    },
+    "UPDATE pg_temp.history": { rows: [], rowCount: 1 },
+  });
   const eng = await engines.createEngine({ kind: "timescale", pack: { rules: {}, contract: { history: [] } }, client });
   const n = await eng.zoneFraction("AHU-1", (ms) => (ms === t1.getTime() ? 0.25 : null));
   assert.equal(n, 1);
   const upd = client.log.find((x) => x.sql.includes("UPDATE pg_temp.history"));
-  assert.match(upd.sql, /SET zone_satisfied_fraction = v\.f/);
+  assert.match(upd.sql, /timestamp_utc::text = v\.ts_key/);
   assert.deepEqual(upd.params, ["AHU-1", [t1.toISOString()], [0.25]]);
   assert.equal(await eng.zoneFraction("AHU-1", () => null), 0, "nothing known: no update at all");
   assert.equal(client.log.filter((x) => x.sql.includes("UPDATE pg_temp.history")).length, 1);
+});
+
+test("timescale engine: occupancy joins history on timestamp_utc::text keys", async () => {
+  const tSub = new Date("2026-12-01T00:00:00.123Z");
+  const tKey = "2026-12-01 00:00:00.123456+00";
+  const client = scriptedClient({
+    "FROM pg_temp.history WHERE equipment_id": {
+      rows: [{ ts_key: tKey, timestamp_utc: tSub }],
+    },
+    "UPDATE pg_temp.history": { rows: [], rowCount: 1 },
+  });
+  const eng = await engines.createEngine({ kind: "timescale", pack: { rules: {}, contract: { history: [] } }, client });
+  assert.equal(await eng.occupancy("EQ-1", () => true), 1);
+  const upd = client.log.find((x) => x.sql.includes("UPDATE pg_temp.history"));
+  assert.deepEqual(upd.params[1], [tKey]);
 });
 
 test("duckdb engine: zoneSatisfiedFraction gives the rows of the SQL (band edges inclusive, gap expiry, unknown = null)", { skip: unavailable || false }, async () => {

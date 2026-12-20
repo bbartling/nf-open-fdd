@@ -126,6 +126,12 @@ function buildSensorInput({ equipId, sensors, hist, grid, catalog, log, warned }
   }
   return { sensorSeries, sensorHistory, skipped };
 }
+/**
+ * Grid timestamps (ms) of [from, to) on whole `step`-second buckets aligned to the Unix epoch. Used only for
+ * zone_satisfied_fraction (samples are raw NF timestamps; the SQL leg evaluates on this display grid). FDD history loaders
+ * keep source sample times (DuckDB Parquet, Timescale fdd.input_sample); the hook's regular equip grid is still
+ * `for (t = from; t < to; t += step)` in runFdd.
+ */
 function epochGrid(from, to, step) {
   const stepMs = step * 1e3;
   const grid = [];
