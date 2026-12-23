@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/zone_comfort.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/zone_comfort.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 -- Occupied-sample comfort band share per zone temperature point.
 -- Placeholders become checked literals at render; portable SQL over fdd.input_sample.
 -- Occupied intervals are half-open on epoch ms; overlapping slots count once.

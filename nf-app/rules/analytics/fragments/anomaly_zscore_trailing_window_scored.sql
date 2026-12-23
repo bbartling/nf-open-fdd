@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/fragments/anomaly_zscore_trailing_window_scored.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/fragments/anomaly_zscore_trailing_window_scored.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 src AS (
   SELECT s.point_key, p.equipment_id, p.role, s.ts, CAST(s.value AS DOUBLE PRECISION) AS value
   FROM fdd.input_sample s

@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/zone_satisfied_fraction.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/zone_satisfied_fraction.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 -- Zone satisfied fraction at each grid timestamp.
 WITH {{> zsf_asof_plumbing}}
 SELECT g.t_ms,

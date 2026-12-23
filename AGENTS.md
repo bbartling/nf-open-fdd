@@ -13,6 +13,7 @@ skills are in [`openfdd_agent_spec/skills/`](openfdd_agent_spec/skills/), loaded
   the rule catalog, the role files, the analytics SQL, `timescale/core.sql` and the core test fixtures.
 - `python3 scripts/check_core_pin.py` fails on an edited, missing or unpinned copy. `--against .core` also compares
   them with core at the pinned commit (`python3 scripts/fetch_core.py` checks it out).
+- `python3 scripts/take_core.py --core <checkout>` takes a new core: it builds the copies and records the pin.
 - A rule, threshold, role or analytic changes in bbartling/open-fdd, gets a core release, and is then taken here as a
   new pin. Never hand-edit a pinned file.
 

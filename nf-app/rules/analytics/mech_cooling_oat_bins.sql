@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/mech_cooling_oat_bins.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/mech_cooling_oat_bins.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 -- Mech cooling OAT bins: proof threshold, run filter, bin assignment, SUM(on_ms).
 WITH {{> mech_bins_tier_setup}},
 point_on AS (

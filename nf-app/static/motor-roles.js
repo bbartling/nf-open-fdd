@@ -1,4 +1,4 @@
-// GENERATED COPY of sql/analytics/motor_roles.json by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+// GENERATED COPY of sql/analytics/motor_roles.json by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 globalThis.OFDD_MOTOR_ROLES = {
  "version": 1,
  "max_weeks": 52,

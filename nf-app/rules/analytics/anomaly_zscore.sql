@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/anomaly_zscore.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/anomaly_zscore.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 -- Rolling z-score anomaly flags per point (trailing window, sample stddev).
 -- Placeholders become checked literals at render; portable SQL over fdd.input_sample.
 WITH {{> anomaly_zscore_trailing_window_scored }},

@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/zone_percentile_band.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/zone_percentile_band.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 -- Zone temperature percentile band per UTC time bucket.
 -- Placeholders become checked literals at render; portable SQL over fdd.input_sample.
 -- p10/p50/p90 use linear interpolation between order-stat neighbors when n >= min_zones.

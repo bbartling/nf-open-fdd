@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/pid_hunting_proxy.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/pid_hunting_proxy.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 -- Control-loop hunting proxy: spread and is_hunting per command/setpoint.
 -- Placeholders become checked literals at render; portable SQL over fdd.input_sample.
 -- Compared as variance > limit^2; limits match the legacy hunting screen.

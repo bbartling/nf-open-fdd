@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/mv_change_point_daily.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/mv_change_point_daily.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 -- Day-over-day mean change screen per point (legacy thresholds).
 -- Placeholders become checked literals at render; portable SQL over fdd.input_sample.
 -- delta_avg compares consecutive UTC day means; required_delta comes from tuning.

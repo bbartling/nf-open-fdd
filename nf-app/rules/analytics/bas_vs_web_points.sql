@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/bas_vs_web_points.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/bas_vs_web_points.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 -- BAS vs web OAT: one paired sample row per equipment (chart points).
 -- Placeholders become checked literals at render; portable SQL over fdd.input_sample.
 WITH {{> bas_vs_web_points_carry_chain }},

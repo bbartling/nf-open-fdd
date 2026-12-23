@@ -59,10 +59,10 @@ CI uses Node 22. Tests that compare the hooks with core sources skip without `.c
 The plugin does not build rules. It ships the SQL pack, the rule catalog, the role files and the analytics SQL from
 one tested core release. To take a new core release:
 
-1. Copy the core's generated files at the new tag into the same paths here.
-2. Set `core.version` and `core.commit` in `core-pin.json`.
-3. Run `python3 scripts/check_core_pin.py --write`, then `python3 scripts/fetch_core.py` and
-   `python3 scripts/check_core_pin.py --against .core`.
+1. Check out the new core tag anywhere, for example `../open-fdd`.
+2. Run `python3 scripts/take_core.py --core ../open-fdd`. It builds every copy from core's own files (it does not read core's
+   `nf-app/`), removes copies core no longer has, and records `core-pin.json`.
+3. Run `python3 scripts/fetch_core.py` and `python3 scripts/check_core_pin.py --against .core`.
 4. Run the tests and note the core version in the CHANGELOG.
 
 A rule fix is made in bbartling/open-fdd, never here.

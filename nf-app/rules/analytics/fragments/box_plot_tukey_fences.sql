@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/fragments/box_plot_tukey_fences.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/fragments/box_plot_tukey_fences.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 idx AS (
   SELECT equipment_id, role, point_key, value, rn, n,
          CAST(((n - 1) - (n - 1) % 4) / 4 AS INTEGER) + 1 AS lo1, ((n - 1) % 4) * 0.25 AS fr1,
