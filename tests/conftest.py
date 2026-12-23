@@ -18,7 +18,7 @@ CORE = Path(os.environ.get("OPENFDD_CORE", ROOT / ".core")).resolve()
 HAVE_CORE = (CORE / "open_fdd" / "__init__.py").is_file()
 
 # Test modules that import the core package or read core sources/fixtures.
-NEEDS_CORE = {"test_sparql_parity.py", "test_sparql_motor_gate.py", "test_nf_export_folder.py", "test_nf_sparql_data.py", "test_open_fdd_nf.py"}
+NEEDS_CORE = {"test_rdf_export_parity.py", "test_sparql_parity.py", "test_sparql_motor_gate.py", "test_nf_export_folder.py", "test_nf_sparql_data.py", "test_open_fdd_nf.py"}
 
 if HAVE_CORE:
     sys.path.insert(0, str(CORE))
