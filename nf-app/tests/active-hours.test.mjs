@@ -1,7 +1,7 @@
 // #1631 (design call 1, Ben: "Yes, as proposed"): run-proof gated rules report active_hours, the covered time while the
 // run proof was on, and fault_pct = fault_hours / active_hours (as pandas, which divides by active time).
-// covered_hours stays data coverage, so a unit that is off all day is still assessed (PASS, 0 active hours), not "not
-// assessed".
+// covered_hours stays data coverage; a unit that is off all day has 0 active_hours and NULL fault metrics (#2123/#2124),
+// which the hook publishes as not-assessed (not a measured zero).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -40,15 +40,10 @@ async function run(kind, ruleId, proofOn) {
 }
 
 test("every run-proof gated rule outputs active_hours; ungated rules do not", { skip: coreSkip }, () => {
-  const catalog = JSON.parse(readFileSync(coreUrl("sql/fdd/tuning_catalog.json"), "utf8")).rules;
-  // 5.1.1 moves the gate into {{> fragment}} includes. Expand one level, then the shipped column list must match
-  // a source that actually selects active_hours.
-  const expand = (file) => readFileSync(coreUrl(`sql/fdd/postgres/rules/${file}`), "utf8").replace(/\{\{>\s*([a-z0-9_]+)\s*\}\}/g, (_, name) => {
-    try { return readFileSync(coreUrl(`sql/fdd/postgres/fragments/${name}.sql`), "utf8"); } catch { return ""; }
-  });
+  const catalog = JSON.parse(readFileSync(coreUrl("open_fdd/data/tuning_catalog.json"), "utf8")).rules;
   for (const r of catalog) {
     const cols = PACKS.duckdb.rules[r.rule_id].output_columns;
-    const gatedSql = /\bAS active_hours\b/.test(expand(r.sql_file));
+    const gatedSql = /COALESCE\(operating_status, 0\) <= 0\.05/.test(PACKS.duckdb.rules[r.rule_id].sql);
     assert.equal(cols.includes("active_hours"), gatedSql, r.rule_id);
   }
 });
@@ -62,20 +57,19 @@ for (const kind of ["duckdb"]) {
     assert.ok(Math.abs(row.fault_pct - (100 * row.fault_hours) / row.active_hours) < 1e-9, `fault_pct ${row.fault_pct}`);
   });
 
-  test(`${kind}: a unit off all day is assessed with 0 active hours (PASS, fault_pct 0 as pandas), not skipped`, async () => {
+  test(`${kind}: a unit off all day has 0 active hours and NULL fault metrics, not a measured zero`, async () => {
     const row = await run(kind, "TRIM-3", () => false);
     assert.ok(Math.abs(row.covered_hours - 6) < 1e-9);
     assert.equal(row.active_hours, 0);
-    assert.equal(row.fault_hours, 0);
-    assert.equal(row.fault_pct, 0, "0 %, not NULL: the hook publishes fault_pct and NULL would read as not assessed");
+    assert.equal(row.fault_hours, null);
+    assert.equal(row.fault_pct, null);
   });
 }
 
-test("the FDD hook publishes an off-all-day gated unit as ok 0 %, not not-assessed", async () => {
+test("the FDD hook publishes an off-all-day gated unit as not-assessed", async () => {
   const hook = require("../hooks/fdd.js");
   const row = await run("duckdb", "TRIM-3", () => false);
   const out = hook.resultValue(PACKS.duckdb.rules["TRIM-3"], row);
-  assert.equal(out.status, "ok");
-  assert.equal(out.value, 0);
-  assert.equal(out.column, "fault_pct");
+  assert.equal(out.status, "not-assessed");
+  assert.equal(out.value, null);
 });
