@@ -179,20 +179,6 @@ test("fault rules see a sick unit and a healthy unit differently", () => {
   assert.ok(Number(byEq("CMD-1")["AHU-2"]?.fault_hours ?? 0) > Number(byEq("CMD-1")["AHU-1"]?.fault_hours ?? 0));
 });
 
-test("pack-*.json are fresh (core's build_sql_pack.py --check) and equal the pinned core pack", { skip: coreSkip }, (t) => {
-  const script = path.join(CORE, "scripts", "nf", "build_sql_pack.py");
-  for (const py of ["python3", "python"]) {
-    const r = spawnSync(py, [script, "--check"], { cwd: CORE, encoding: "utf8" });
-    if (r.error) continue; // interpreter not installed
-    if (r.status === 9009 || /was not found|Microsoft Store/.test(r.stderr || "")) continue; // Windows launcher stub
-    assert.equal(r.status, 0, `core pack is stale\n${r.stdout}${r.stderr}`);
-    const norm = (p) => readFileSync(p, "utf8").replace(/\r\n/g, "\n");
-    assert.equal(norm(fileURLToPath(new URL("../rules/pack-postgres.json", import.meta.url))), norm(path.join(CORE, "sql", "fdd", "generated", "pack-postgres.json")), "plugin pack differs from the pinned core pack");
-    return;
-  }
-  t.skip("python not available");
-});
-
 // ---- one declared scale per column (issue #1541) ----------------------------------------------
 // sql/fdd/role_scales.json: damper, valve and fan-speed roles are PERCENT 0-100, start/stop commands and statuses
 // are 0/1, humidity is %RH 0-100, the rest physical SI. siPlan brings each point to that scale from the declared

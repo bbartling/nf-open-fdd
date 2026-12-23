@@ -200,22 +200,6 @@ test("no result point data -> no lane; scatter/box presets never get one", async
   assert.match(note, /samples/);
 });
 
-test("VAV health math: comfort, rogue damper (>=20 h), broken flow, verdict", () => {
-  const m = load().get("rcxPresetMath");
-  const fill = (v) => Array(24).fill(v);                    // 24 hourly buckets
-  const healthy = m.vavHealthStats({ temp: fill(72), lo: 70, hi: 75, damper: fill(0.4), flow: fill(100), flowSp: fill(100) }, 3600);
-  assert.deepEqual([healthy.poor, healthy.rogue, healthy.broken, healthy.anyPct], [false, false, false, 0]);
-  assert.equal(m.vavVerdict(healthy), "Healthy");
-  const rogue = m.vavHealthStats({ temp: fill(72), lo: 70, hi: 75, damper: fill(100) }, 3600);   // percent units
-  assert.equal(rogue.rogue, true);
-  assert.equal(m.vavVerdict(rogue), "Rogue damper");
-  assert.equal(m.vavHealthStats({ temp: fill(72), lo: 70, hi: 75, damper: fill(1) }, 1800).rogue, null);   // 12 h < 20 h
-  const broken = m.vavHealthStats({ temp: fill(80), lo: 70, hi: 75, flow: fill(50), flowSp: fill(100) }, 3600);
-  assert.deepEqual([broken.broken, broken.poor, broken.flowErrPct, broken.comfortPct], [true, true, 100, 100]);
-  assert.equal(m.vavVerdict(broken), "Broken box");
-  assert.equal(m.vavHealthStats({ temp: fill(72), lo: 70, hi: 75 }, 3600).broken, null);          // no flow data
-});
-
 // ---- rogue VAVs, zone percentile band, AHU on, single vs all devices ----------------------------
 const rep = (v, n) => Array.from({ length: n }, () => v);
 

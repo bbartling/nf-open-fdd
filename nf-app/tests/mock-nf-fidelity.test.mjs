@@ -130,6 +130,25 @@ test("execute mode runs the real schema hook handle()", async () => {
   }
 });
 
+test("a hook that throws ends in STATE_ERROR, and no run carries its answer in returnValue", async () => {
+  const bad = await startMock({ MOCK_RUN_OUTCOME: "ERROR" });
+  try {
+    await fetch(bad.base + "/api/v1/apps/open-fdd/hooks/schema", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    const { runs } = await (await fetch(bad.base + "/api/v1/apps/open-fdd/hooks/schema/runs?page_size=1&include_results=true")).json();
+    assert.equal(runs[0].state, "STATE_ERROR");
+    assert.equal(runs[0].results[""].state, "STATE_ERROR");
+    assert.equal(runs[0].results[""].returnValue, "");
+    assert.equal(runs[0].results[""].events[0].message, "mock run: hook threw");
+  } finally {
+    bad.stop();
+  }
+});
+
+test("deleting an app file that is not there answers 400, like NF 3.10", async () => {
+  const gone = await fetch(plain.base + "/api/v1/apps/open-fdd/files/static/not-there.js", { method: "DELETE" });
+  assert.equal(gone.status, 400);
+});
+
 test("configurable 401 path retries once with Authorization", async () => {
   const auth = await startMock({ MOCK_401_PATH: "/api/v1/point/query", MOCK_401_ONCE: "1" });
   try {

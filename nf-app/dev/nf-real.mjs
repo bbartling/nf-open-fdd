@@ -125,13 +125,15 @@ export const bucketTs = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 
 
 // ---- hooks -------------------------------------------------------------------------------------------
 /** A hook run as NF lists it. int64 fields are strings ("pid", "invocationCount"), "results" is keyed by group ("")
- *  and empty unless include_results=true, events are newest first. A hook that answers ok:false is still STATE_SUCCESS. */
+ *  and empty unless include_results=true, events are newest first. A hook that answers ok:false is still STATE_SUCCESS;
+ *  one that throws ends in STATE_ERROR. "returnValue" is always "" for a hook run: an answer travels in the events. */
+const ENDED_BADLY = new Set(["STATE_ABORTED", "STATE_ERROR"]);
 export function makeRun(pid, args, events, now = Date.now(), state = "STATE_SUCCESS", message = "") {
   const t = (ms) => `${new Date(ms).toISOString().slice(0, 23)}000000Z`;     // nine fractional digits, like NF
   const start = now - 1000;
   const running = state === "STATE_RUNNING" || state === "STATE_ENQUEUED" || state === "STATE_SCHEDULED";
   const end = running ? "" : t(now);
-  const groupState = state === "STATE_ABORTED" ? "STATE_ABORTED" : (running ? state : "STATE_SUCCESS");
+  const groupState = ENDED_BADLY.has(state) || running ? state : "STATE_SUCCESS";
   const evts = events.map((message) => ({ ts: new Date(now).toISOString(), message }));
   return {
     hookId: "", pid: String(pid), state, message, trigger: "TRIGGER_REQUEST",
@@ -146,10 +148,10 @@ export function makeRun(pid, args, events, now = Date.now(), state = "STATE_SUCC
 /** Finish a running hook run the way NF does after success or an invoke timeout abort. */
 export function finishRun(run, finalState, events, now = Date.now()) {
   const t = (ms) => `${new Date(ms).toISOString().slice(0, 23)}000000Z`;
-  const message = finalState === "STATE_ABORTED" ? "timeout exceeded" : run.message || "";
+  const message = finalState === "STATE_ABORTED" ? "timeout exceeded" : finalState === "STATE_ERROR" ? events[0] || "" : run.message || "";
   const end = t(now);
   const evts = events.map((message) => ({ ts: new Date(now).toISOString(), message }));
-  const groupState = finalState === "STATE_ABORTED" ? "STATE_ABORTED" : "STATE_SUCCESS";
+  const groupState = ENDED_BADLY.has(finalState) ? finalState : "STATE_SUCCESS";
   run.state = finalState;
   run.message = message;
   run.endTime = end;

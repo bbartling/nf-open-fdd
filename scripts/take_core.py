@@ -30,13 +30,16 @@ SAME = {
     "open_fdd/data/core.sql": "nf-app/timescale/core.sql",
     "open_fdd/data/motor_roles.json": "nf-app/rules/analytics/motor_roles.json",
     "sql/fdd/roles-223p.ttl": "nf-app/static/roles/roles-223p.ttl",
+    "tests/fixtures/role-limit-overrides.json": "nf-app/tests/fixtures/role-limit-overrides.json",
+    "tests/fixtures/role-limit-pack-v1.json": "nf-app/tests/fixtures/role-limit-pack-v1.json",
 }
-# Core-owned data the plugin tests read at the same relative path in both repositories. The file list is this repository's.
+# Core-owned data and the PyPI client the plugin tests read at the same relative path in both repositories. The file list is this repository's.
 TEST_DATA = (
     "tests/fixtures/*_cases.json",
     "tests/fixtures/run_proof_*.json",
     "tests/fixtures/plot_spec/**/*",
     "open_fdd/data/*.json",
+    "open_fdd/nf/*.py",
     "examples/sparql_data/*.rq",
 )
 # Directories that hold nothing but copies: a file core no longer has is removed.

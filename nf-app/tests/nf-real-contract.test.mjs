@@ -100,6 +100,10 @@ test("bacnet configuration, ports and local objects have NF's shape", async () =
   assert.deepEqual(problems((await replay(real, "bacnet__local_objects")).json, "bacnet__local_objects"), []);
 });
 
+test("point/layers lists NF's layers", async () => {
+  assert.deepEqual((await replay(plain, "layers__list")).json, fx("layers__list").response.body);
+});
+
 test("equipment/classes answers like NF without a page size: an empty list and the total as a string", async () => {
   const r = await replay(real, "equipment__classes");
   assert.equal(r.status, 200);
@@ -309,7 +313,7 @@ test("hooks: every recorded last run has NF's run shape (hook results keyed by g
     const run = JSON.parse(fs.readFileSync(path.join(FIX, f), "utf8")).response.body.runs[0];
     assert.deepEqual(shapeProblems(run, base, { optional: ["args"], ignore: ["results"] }), [], f);
     assert.equal(typeof run.pid, "string", f);
-    assert.ok(["STATE_SUCCESS", "STATE_FAILED", "STATE_RUNNING", "STATE_ENQUEUED", "STATE_SCHEDULED", "STATE_ABORTED"].includes(run.state), `${f}: ${run.state}`);
+    assert.ok(["STATE_SUCCESS", "STATE_FAILED", "STATE_RUNNING", "STATE_ENQUEUED", "STATE_SCHEDULED", "STATE_ABORTED", "STATE_ERROR"].includes(run.state), `${f}: ${run.state}`);
   }
 });
 

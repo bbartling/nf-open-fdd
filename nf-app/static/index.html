@@ -47,7 +47,6 @@
 <script defer src="rcx-overview.js"></script>
 <script defer src="rcx-presets.js"></script>
 <script defer src="energy.js"></script>
-<script defer src="export.js"></script>
 <script defer src="role-limits.js"></script>
 <script defer src="rule-tuning.js"></script>
 <script defer src="tuning.js"></script>
@@ -57,7 +56,9 @@
 <script defer src="history-axes.js"></script>
 <script defer src="lazy-cards.js"></script>
 <script defer src="app.js"></script>
-<script defer src="sparql.js"></script>
+<!-- fetched when their tab first opens (loadTabScripts in app-core.js); named here so a deploy stamps ?v= on them -->
+<script type="text/plain" data-tab-script="export" src="export.js"></script>
+<script type="text/plain" data-tab-script="model" src="sparql.js"></script>
 <link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="style.css">
 </head>

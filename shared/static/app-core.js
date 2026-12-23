@@ -773,6 +773,26 @@ function download(name, text, type) {
 }
 
 // ---- tabs + live loop -----------------------------------------------------------------
+/** @type {Map<string, Promise<unknown>>} */
+const tabScripts = new Map();
+/** Load the scripts only `tab` uses, once: same-origin <script src>, so the page CSP needs nothing extra. A failed load is retried
+ *  the next time the tab opens. @param {string} tab */
+function loadTabScripts(tab) {
+  const known = tabScripts.get(tab);
+  if (known) return known;
+  const wanted = /** @type {HTMLScriptElement[]} */ ([...document.querySelectorAll(`script[data-tab-script="${tab}"]`)]);
+  const loading = Promise.all(wanted.map((named) => new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = named.src;
+    script.onload = () => resolve(undefined);
+    script.onerror = () => { script.remove(); reject(new Error(`could not load ${tab}: check the connection and open the tab again`)); };
+    document.head.append(script);
+  })));
+  tabScripts.set(tab, loading);
+  loading.catch(() => tabScripts.delete(tab));
+  return loading;
+}
+
 function renderTab(name) {
   const errs = (e) => setLive(false, e.message);
   if (name === "overview") {
@@ -782,7 +802,7 @@ function renderTab(name) {
   }
   if (name === "charts") renderCharts().catch(errs);
   if (name === "bacnet") renderBacnet().catch((e) => ($("bacHint").textContent = `BACnet server: ${e.message}`));
-  if (name === "model") renderModel();
+  if (name === "model") { renderModel(); loadTabScripts(name).catch(errs); }
   if (ofddTabs[name]) {                      // a tab registered by app.js
     try { const r = ofddTabs[name](); if (r && r.catch) r.catch(errs); } catch (e) { errs(e); }
   }

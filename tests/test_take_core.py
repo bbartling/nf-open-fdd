@@ -16,13 +16,13 @@ import take_core  # noqa: E402
 
 @pytest.fixture
 def core(tmp_path):
-    """The pinned core without its nf-app/ and shared/ folders."""
+    """Only the folders of the pinned core that copies are built from."""
     source = ROOT / ".core"
     if not source.is_dir():
         pytest.skip("run python scripts/fetch_core.py")
     dest = tmp_path / "core"
     dest.mkdir()
-    for name in ("open_fdd/data", "sql", "roles", "examples/sparql_data", "tests/fixtures"):
+    for name in ("open_fdd/data", "open_fdd/nf", "sql", "roles", "examples/sparql_data", "tests/fixtures"):
         shutil.copytree(source / name, dest / name)
     shutil.copy(source / "VERSION", dest / "VERSION")
     return dest
