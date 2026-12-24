@@ -2,7 +2,7 @@
   "core": {
     "repo": "bbartling/open-fdd",
     "version": "5.2.0",
-    "commit": "dcc36d3e0d99a19461cc0f6c1fff8c7b349b60b5"
+    "commit": "cc3f70ddde40c8213abc6e8f61952ec961fb8e2f"
   },
   "files": {
     "nf-app/rules/analytics/anomaly_series_coverage.sql": "1a75f97903f6978bc8624edb1678be27a79018b6aa3a30ebc349bbbb2ea7acc9",
