@@ -68,7 +68,7 @@ and says so. On a Timescale site the long-range charts use NF's own history, bec
 
 To run rules or change something, open `/index.html` on the same address, log in, then open the dashboard: the buttons are
 there. Update `routes.caddy` and the app together: an older app behind the new rules shows buttons that answer 403, and a
-new app behind old rules behaves as before.
+new app behind old rules draws but shows refused calls (403).
 
 ## Access log
 

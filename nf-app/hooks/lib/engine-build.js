@@ -6,6 +6,7 @@
  * install recipe. `libraryVersion` is for the status API and is not shown in the badge.
  */
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 
 const BUILD_FILE = path.join(__dirname, "..", "..", "static", "engine-build.json");
@@ -125,7 +126,17 @@ function statusFields(load, config) {
   };
 }
 
+/** Folder of a DuckDB site's history (and saved calendars): outside the app's files, so an update keeps it. */
+function parquetDirOf(config) {
+  if (config.parquetDir) return String(config.parquetDir);
+  if (process.env.OPENFDD_PARQUET_DIR) return process.env.OPENFDD_PARQUET_DIR;
+  // node --test runs files in parallel (NODE_TEST_CONTEXT=child-v8; execArgv is empty in that child).
+  // A shared directory makes one run's coverage hide the next run's history.
+  if (process.env.NODE_TEST_CONTEXT) return fs.mkdtempSync(path.join(os.tmpdir(), 'openfdd-parquet-'));
+  return path.join(process.cwd(), 'openfdd-parquet');
+}
+
 module.exports = {
   LABELS, LIBRARIES, BUILD_FILE, readBuild, record, engineRecord, duckdbLoadError, retiredEngineError, duckdbLoadable, describeLoad,
-  resolvedEngineId, statusFields,
+  resolvedEngineId, statusFields, parquetDirOf,
 };

@@ -120,7 +120,8 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
         timescale: config.timescale, parquetDir, retentionDays, nowMs: now, phase: timer }
     : config.timescale }));
   try {
-    const tuning = await timer.run('tuning.load', () => loadRoleLimitOverrides({ engine, pack, log, scheduleOption }));
+    const tuning = await timer.run('tuning.load', () => loadRoleLimitOverrides({ engine, pack, log, scheduleOption,
+      calendars: kind === 'duckdb' ? require('./calendar-store.js').calendarStore(parquetDir) : null }));
     summary.role_limits = tuning.summary;
     const correlationRoles = faultCorrelation.rolesFromCatalog(shared.catalog);
     const siteBindings = siteInputPoint(model, shared, pack);
@@ -347,6 +348,7 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
           input.window = { from, to };
           const loaded = await timer.run('engine.load', () => engine.load(input));
           loadedRows = typeof loaded === 'number' ? loaded : input.history.length + input.sensorHistory.length;
+          if (loadedRows && occ && typeof engine.occupancy === 'function') await engine.occupancy(equipId, occ.at);   // rows an earlier run stored
           if (fetchFrom > from && typeof engine.windowHistory === 'function') {
             const wide = await timer.run('engine.window_history', () => engine.windowHistory(equipId));
             histByTs = new Map((wide || []).map((row) => [row.ts, row]));

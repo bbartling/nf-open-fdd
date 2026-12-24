@@ -85,7 +85,7 @@ test("schema hook settings: checked display options only; a connection or a misp
   const logs = [], secret = "s3cret-pw";
   const answer = await schema.handle({ sdk: { logEvent: (m) => logs.push(m) }, loadDuckdb, config: { engine: "duckdb", timezone: "America/Chicago", weather: "false",
     assumeSingleFeeder: secret, schedule: JSON.stringify(CALENDAR), latitude: "41.0", bacnet: secret } });
-  assert.deepEqual(Object.keys(answer.settings).sort(), ["schedule", "timescale", "timezone", "weather"]);
+  assert.deepEqual(Object.keys(answer.settings).sort(), ["calendars", "schedule", "timescale", "timezone", "weather"]);
   assert.equal(answer.settings.timescale, false);
   assert.equal(answer.settings.timezone, "America/Chicago");
   assert.equal(JSON.parse(answer.settings.schedule).timezone, "America/Chicago");

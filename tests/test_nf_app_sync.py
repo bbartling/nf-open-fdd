@@ -414,8 +414,8 @@ def test_install_mock_nf_forced_verify_failure_restores_previous_app(tmp_path, m
         initial = {"failVersionRead": True, "files": ["/hooks/fdd.js", "/static/version.json"],
                    "contents": {"/hooks/fdd.js": base64.b64encode(b"old-hook").decode(),
                                 "/static/version.json": base64.b64encode(old_version).decode()},
-                   "options": [{"name": "version", "value": {"string": "5.0.10"}}],
-                   "configuration": {"version": {"string": "5.0.10"}}, "hooks": [old_hook]}
+                   "options": [{"name": "version", "value": {"string": "5.0.10"}},
+                               {"name": "windowHours", "value": {"double": 26}}], "hooks": [old_hook]}
         req = sync.urllib.request.Request(base + "/api/v1/_mock/install/state", data=json.dumps(initial).encode(),
                                           headers={"Content-Type": "application/json"}, method="POST")
         sync.urllib.request.urlopen(req, timeout=2).read()
@@ -435,8 +435,8 @@ def test_install_mock_nf_forced_verify_failure_restores_previous_app(tmp_path, m
         assert c.read_file("open-fdd", "/static/version.json") == old_version
         assert c.read_file("open-fdd", "/hooks/lib/extra.js") is None
         app = c.app("open-fdd")
-        assert app["options"][0]["value"]["string"] == "5.0.10"
-        assert app["configuration"]["version"]["string"] == "5.0.10"
+        # the failed push wrote its own label; NF shows no `configuration`, so the old values come from the options
+        assert {o["name"]: o["value"] for o in app["options"]} == {"version": {"string": "5.0.10"}, "windowHours": {"double": 26}}
         assert app["hooks"][0]["config"] == {"old": True}
         assert all(h["id"] != "new-hook" for h in app["hooks"])
         assert "auth" not in app, "guarded install leaves the app auth scopes untouched"

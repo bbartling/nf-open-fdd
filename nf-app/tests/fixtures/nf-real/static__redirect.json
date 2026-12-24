@@ -1,11 +1,23 @@
 {
   "id": "static__redirect",
-  "request": { "method": "GET", "path": "/" },
+  "request": {
+    "method": "GET",
+    "path": "/"
+  },
+  "note": "Synthetic recording of the app static redirect (real NF 3.10 uses 301).",
+  "also": [
+    {
+      "status": 200,
+      "contentType": "text/html"
+    }
+  ],
+  "builds": "NF 3.10 builds differ here; seen on 3.10.11-6",
   "response": {
     "status": 301,
     "contentType": "text/plain",
-    "headers": { "location": "/api/v1/apps/static/open-fdd/" },
+    "headers": {
+      "location": "/api/v1/apps/static/open-fdd/"
+    },
     "body": ""
-  },
-  "note": "Synthetic recording of the app static redirect (real NF 3.10 uses 301)."
+  }
 }

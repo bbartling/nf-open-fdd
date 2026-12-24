@@ -4,6 +4,11 @@
   "method": "GET",
   "path": "/api/v1/apps"
  },
+ "note": "files[] trimmed to 5 entries per app",
+ "optional": [
+  "defaultValue"
+ ],
+ "builds": "NF 3.10 builds differ here; seen on 3.10.11-6",
  "response": {
   "status": 200,
   "contentType": "application/json",
@@ -776,6 +781,5 @@
    ],
    "totalCount": "2"
   }
- },
- "note": "files[] trimmed to 5 entries per app"
+ }
 }

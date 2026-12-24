@@ -1,8 +1,8 @@
-// Overview occupancy calendar editor. On the Timescale backend it uses the tuning hook's OCC-CALENDAR document,
-// revision-checked, per site. On DuckDB without a Timescale option the calendar lives in the app option `schedule`
-// (the same document as JSON, one per app): the editor reads it and shows the JSON to paste back, read only (the page
-// has no safe way to write app options with the viewer's credentials). No NF schedules or BACnet writes. A failed GET leaves editing disabled (never silently overwrite a saved
-// calendar). Draft changes immediately redraw the weekly reference line; Save persists the whole document atomically.
+// The Overview's occupancy settings of one site: the weekly occupancy calendar (seven rows: occupied, start, end) and the
+// occupied zone temperature range. Both are one document (OCC-CALENDAR), stored by the tuning hook on both engines
+// (TimescaleDB: fdd.rule_config; DuckDB: a file next to the history), with a revision check. No NF schedules, app options or
+// BACnet writes. A failed read leaves editing disabled, so a saved calendar is never overwritten unseen. Every edit redraws the
+// charts at once; Save stores the document. A viewer with no login sees the same rows and can change nothing.
 (function (root) {
   "use strict";
   const states = new Map();
@@ -10,8 +10,6 @@
   root.ofddOccCalendars = root.ofddOccCalendars || {};
   const O = () => root.ofddOccupancy;
   const ZB = () => root.ofddZoneBand;
-  const SG = () => root.ofddOccScheduleGrid;
-  const SGUI = () => root.ofddOccScheduleGridUi;
   // the slider follows the header units button (units.js, localStorage "openfdd-units"); imperial is display only
   const system = () => (root.ofddUnits ? root.ofddUnits.displaySystem() : "si");
   const SVG = "http://www.w3.org/2000/svg";
@@ -21,26 +19,47 @@
     for (const [k, v] of Object.entries(attrs)) e[k] = v;
     return e;
   };
-  const engineId = () => {
-    try { const b = document.getElementById("engineBuild"); return (b && b.dataset && b.dataset.ofddEngine) || ""; } catch (e) { return ""; }
-  };
-  const optValue = (o) => (o && o.value && typeof o.value === "object" ? Object.values(o.value)[0] : o && o.value);
+  const button = (text, id, more = "") => node("button", text, { type: "button", id, className: `btn${more}` });
   const readOnlyView = () => typeof viewerReadOnly !== "undefined" && viewerReadOnly;
-  /** The app's options (read only): { timescale, schedule, calendars }. A viewer with no login gets them from the schema hook. */
-  async function readAppOptions() {
-    if (readOnlyView()) {
-      const s = await root.ofddPublicSettings;
-      if (!s) throw new Error("the calendar is not available without a login");
-      return { timescale: !!s.timescale, schedule: String(s.schedule || ""), calendars: s.calendars || {} };
+  const copy = (days) => Object.fromEntries(O().DAYS.map((d) => [d, { ...days[d] }]));
+  const hoursText = (h) => `${+h.toFixed(2)} h`;
+
+  /** { calendar, source: "saved" | "option" | "default", revision }. The hook answers a login; without one the schema hook's settings do. */
+  async function load(site, timezone) {
+    const tz = { tz: timezone };
+    if (!readOnlyView()) {
+      const answer = await root.ofddTuning.callHook({ action: "get", site, scope: "site", rule_id: O().RULE_ID });
+      if (!answer.ok) throw new Error(answer.error || "calendar unavailable");
+      const source = answer.source === "saved" || answer.source === "option" ? answer.source : "default";
+      return { source, revision: answer.active?.site?.revision || 0,
+        // an unsaved default starts in the site's own zone; a stored calendar keeps the zone it was stored with
+        calendar: source === "default" ? O().defaultCalendar(timezone) : O().normalizeCalendar(answer.calendar, tz) };
     }
-    const appId = ((typeof location === "undefined" ? "" : String(location.pathname || "")).match(/\/apps\/static\/([^/]+)\//) || [])[1];
-    if (typeof root.api !== "function" || !appId) throw new Error("app options unavailable");
-    const list = (await root.api("/api/v1/apps")).applications || [];
-    const app = list.find((a) => a.id === appId);
-    if (!app) throw new Error("app options unavailable");
-    const get = (n) => { const v = optValue((app.options || []).find((o) => o && o.name === n)); return v == null ? "" : String(v).trim(); };
-    return { timescale: get("timescale") !== "", schedule: get("schedule"), calendars: {} };
+    const shown = await root.ofddPublicSettings;
+    if (!shown) throw new Error("the calendar is not available without a login");
+    const saved = (shown.calendars || {})[site];
+    if (saved) return { source: "saved", revision: 0, calendar: O().normalizeCalendar(saved, tz) };
+    if (shown.schedule) return { source: "option", revision: 0, calendar: O().normalizeCalendar(JSON.parse(shown.schedule), tz) };
+    return { source: "default", revision: 0, calendar: O().defaultCalendar(timezone) };
   }
+
+  /** A day as a bar from 00:00 to 24:00. The evening before can run into it. Times are in the inputs, so it is hidden from readers. */
+  function dayBar() {
+    const svg = document.createElementNS(SVG, "svg");
+    for (const [k, v] of [["class", "occ-bar"], ["viewBox", "0 0 1440 10"], ["preserveAspectRatio", "none"], ["aria-hidden", "true"]]) svg.setAttribute(k, v);
+    const rect = (cls, x, width) => {
+      const r = document.createElementNS(SVG, "rect");
+      for (const [k, v] of [["class", cls], ["x", x], ["y", 0], ["width", width], ["height", 10]]) r.setAttribute(k, String(v));
+      return r;
+    };
+    const draw = (steps) => {
+      const on = [];
+      (steps || []).forEach((step, i) => { if (step.occ) on.push(rect("occ-on", step.min, (steps[i + 1] ? steps[i + 1].min : 1440) - step.min)); });
+      svg.replaceChildren(rect("occ-off", 0, 1440), ...on, ...[360, 720, 1080].map((min) => rect("occ-tick", min, 2)));
+    };
+    return { svg, draw };
+  }
+
   async function render({ site, timezone, onChange }) {
     const host = document.getElementById("overviewOccupancy");
     if (!host || !O()) return;
@@ -50,61 +69,81 @@
     if (!states.has(site)) {
       host.textContent = "Loading occupancy calendar…";
       try {
-        // DuckDB build, no Timescale option: the calendar is the app option `schedule` (the tuning hook needs Timescale)
-        const opts = readOnlyView() || engineId() === "duckdb" ? await readAppOptions() : null;
-        if (opts && !opts.timescale) {
-          let calendar = O().defaultCalendar(timezone), optionError = "";
-          if (opts.schedule) {
-            try { calendar = O().normalizeCalendar(JSON.parse(opts.schedule), { tz: timezone, strict: true }); } catch (e) { optionError = `The \`schedule\` app option is not usable (${e.message || e}); the default applies`; }
-          }
-          const stored = !!opts.schedule && !optionError;
-          if (gen !== generation || states.has(site)) return;
-          states.set(site, { calendar, saved: stored ? JSON.stringify(calendar) : "", revision: 0, error: "", saveError: "", busy: false, stored, view: null, option: true, optionError });
-          if (stored) root.ofddOccCalendars[site] = calendar;
-          else delete root.ofddOccCalendars[site];
-        } else if (readOnlyView()) {
-          const saved = opts.calendars[site];
-          const calendar = saved ? O().normalizeCalendar(saved, { tz: timezone }) : O().defaultCalendar(timezone);
-          if (gen !== generation || states.has(site)) return;
-          states.set(site, { calendar, saved: saved ? JSON.stringify(calendar) : "", revision: 0, error: "", saveError: "", busy: false, stored: !!saved, view: null });
-          if (saved) root.ofddOccCalendars[site] = calendar;
-          else delete root.ofddOccCalendars[site];
-        } else {
-          const answer = await root.ofddTuning.callHook({ action: "get", site, scope: "site", rule_id: O().RULE_ID });
-          if (!answer.ok) throw new Error(answer.error || "calendar unavailable");
-          const saved = answer.source === "saved";
-          // an unsaved default starts in the site's own zone; a saved calendar keeps the zone it was saved with
-          const calendar = saved ? O().normalizeCalendar(answer.calendar, { tz: timezone }) : O().defaultCalendar(timezone);
-          // a newer render (the user left and came back) owns the shared state: drop this older answer
-          if (gen !== generation || states.has(site)) return;
-          states.set(site, { calendar, saved: saved ? JSON.stringify(calendar) : "", revision: answer.active?.site?.revision || 0, error: "", saveError: "", busy: false, stored: saved, view: null });
-          // only a SAVED calendar drives the charts; until then they keep the site's NF schedule (or the default)
-          if (saved) root.ofddOccCalendars[site] = calendar;
-          else delete root.ofddOccCalendars[site];
-        }
+        const got = await load(site, timezone);
+        // a newer render (the user left and came back) owns the shared state: drop this older answer
+        if (gen !== generation || states.has(site)) return;
+        const { calendar, source, revision } = got;
+        states.set(site, { calendar, draft: { timezone: calendar.timezone, days: copy(calendar.days) }, source, revision,
+          saved: source === "saved" ? JSON.stringify(calendar) : "", touched: false, error: "", saveError: "", busy: false, view: null });
+        // only a stored calendar drives the charts; until then they keep the site's NF schedule (or the default)
+        if (source === "default") delete root.ofddOccCalendars[site];
+        else root.ofddOccCalendars[site] = calendar;
       } catch (e) {
         if (gen !== generation) return;
-        host.replaceChildren(node("h3", "Weekly occupancy calendar"), node("p", `Read only: ${e.message || e}`, { className: "hint", role: "status" }));
-        const retry = node("button", "Retry", { type: "button", className: "btn" });
+        const retry = button("Retry", "occRetry");
         retry.addEventListener("click", () => render({ site, timezone, onChange }));
-        host.append(retry);
+        host.replaceChildren(node("h2", "Weekly occupancy"), node("p", `Read only: ${e.message || e}`, { className: "hint", role: "status" }), retry);
         return;
       }
     }
     if (gen !== generation) return;
-    const st = states.get(site), viewOnly = readOnlyView();
-    const details = node("details", null, { className: "occ-editor" });
-    const sum = node("summary", "Weekly occupancy calendar");
-    const hours = node("strong", "", { id: "occHours" });
-    const note = node("p", "Times are local to the site. Paint occupied hours on the grid (15-minute snap; shift+drag erases). An end at or before start wraps past midnight. Edits update the weekly reference line live; " + (st.option ? "copy the JSON below into the `schedule` app option in the NF console (the page cannot write app options with viewer credentials)." : "Save stores this site’s calendar."), { className: "hint" });
-    const zoneLabel = node("label", "Site timezone ");
-    const zone = node("input", null, { type: "text", value: st.calendar.timezone, id: "occTimezone", required: true });
-    zoneLabel.append(zone);
-    const gridHost = node("div", null, { id: "occGridHost", className: "occ-grid-host" });
-    const status = node("span", "", { className: "hint", role: "status", id: "occStatus" });
-    const save = node("button", "Save occupancy calendar", { type: "button", className: "btn", id: "occSave" });
-    const reset = node("button", `Use default (${+O().occupiedHoursPerWeek(O().defaultCalendar()).toFixed(2)} h/week)`, { type: "button", className: "btn", id: "occDefault" });
+    const st = states.get(site), viewOnly = readOnlyView(), DAYS = O().DAYS;
     const redraw = () => { if (onChange) Promise.resolve(onChange()).catch(() => {}); };
+
+    // ---- the week ----
+    const title = node("h2", "Weekly occupancy");
+    const badge = node("span", "", { className: "pill", id: "occSource" });
+    const hours = node("span", "", { className: "hint", id: "occHours" });
+    title.append(badge, hours);
+    const note = node("p", viewOnly ? "Hours the building is occupied, in the site's own time." : "Hours the building is occupied, in the site's own time. An end at or before the start runs into the next day. The charts follow while you edit.", { className: "hint" });
+    const table = node("div", null, { className: "occ-week" });
+    const head = node("div", null, { className: "occ-row occ-head" });
+    for (const text of ["Day", "Occupied", "Start", "End", "Hours", "00:00 – 24:00"]) head.append(node("span", text));
+    table.append(head);
+    const rows = Object.fromEntries(DAYS.map((d) => {
+      const label = O().DAY_LABELS[d], row = node("div", null, { className: "occ-row" });
+      const on = node("input", null, { type: "checkbox", id: `occOn-${d}` });
+      const start = node("input", null, { type: "time", id: `occStart-${d}` });
+      const end = node("input", null, { type: "time", id: `occEnd-${d}` });
+      on.setAttribute("aria-label", `${label} occupied`);
+      start.setAttribute("aria-label", `${label} start`);
+      end.setAttribute("aria-label", `${label} end`);
+      const sum = node("span", "", { id: `occDay-${d}` }), bar = dayBar();
+      row.append(node("strong", label), on, start, end, sum, bar.svg);
+      table.append(row);
+      const edit = () => { st.draft.days[d] = { occupied: !!on.checked, start: start.value, end: end.value }; apply(); };
+      on.addEventListener("change", edit);
+      for (const i of [start, end]) i.addEventListener("change", edit);
+      return [d, { row, on, start, end, sum, bar }];
+    }));
+    const zoneLabel = node("label", "Site timezone ", { className: "occ-zone" });
+    const zone = node("input", null, { type: "text", id: "occTimezone", required: true });
+    zoneLabel.append(zone);
+    zone.addEventListener("change", () => { st.draft.timezone = String(zone.value).trim(); apply(); });
+    const copyMonday = button("Copy Monday to weekdays", "occCopy");
+    copyMonday.addEventListener("click", () => { for (const d of ["tue", "wed", "thu", "fri"]) st.draft.days[d] = { ...st.draft.days.mon }; apply(); });
+    const reset = button("Reset to default", "occDefault");
+    reset.addEventListener("click", () => { st.draft.days = copy(O().defaultCalendar().days); apply(); });
+    const tools = node("div", null, { className: "occ-tools" });
+    tools.append(copyMonday, reset, zoneLabel);
+
+    /** The draft becomes the calendar when it is valid. When it is not, the last valid one stays in the charts and every row stays editable. */
+    const apply = () => {
+      st.touched = true; st.saveError = "";
+      try {
+        for (const d of DAYS) {
+          const day = st.draft.days[d];
+          if (day.occupied && (O().minutesOf(day.start) == null || O().minutesOf(day.end) == null)) throw new Error(`${O().DAY_LABELS[d]} needs a start and an end time`);
+        }
+        const next = O().normalizeCalendar({ timezone: st.draft.timezone, days: st.draft.days, zone_band: st.calendar.zone_band });
+        st.error = "";
+        st.calendar = next;
+        root.ofddOccCalendars[site] = next;
+        redraw();
+      } catch (e) { st.error = e.message || String(e); }
+      drawState();
+    };
+
     // ---- occupied zone temperature range (5.0.22): a low / high slider saved with the calendar, stored in degC ----
     const sys = system(), spec = ZB().sliderSpec(sys);
     const zbPanel = node("section", null, { className: "zone-band", id: "zoneBand" });
@@ -126,13 +165,11 @@
     const zbScale = node("div", null, { className: "zb-scale" });
     zbScale.append(node("span", `${spec.min.toFixed(spec.decimals)} ${spec.unit}`), node("span", `${spec.max.toFixed(spec.decimals)} ${spec.unit}`));
     const zbDefault = node("button", `Use default (${ZB().describe(ZB().defaultBand(), sys)})`, { type: "button", className: "btn", id: "zbDefault" });
-    const zbSave = node("button", "Save zone range", { type: "button", className: "btn", id: "zbSave" });
-    const zbStatus = node("span", "", { className: "hint", role: "status", id: "zbStatus" });
     const slider = node("div", null, { className: "zb-slider" });
     slider.append(svg, zbLo, zbHi);
     zbPanel.append(node("h3", "Occupied zone temperature range"),
       node("p", `The comfort band for the zone comfort analytics and the zone comfort FDD rules (VAV-1 comfort, SCHED-1) while the building is occupied. Limits ${ZB().describe({ lo_c: ZB().LIMIT_LO_C, hi_c: ZB().LIMIT_HI_C }, sys)}; the handles stay at least ${spec.gapLabel} apart. A rule tuned on its own keeps its own values. Stored in °C; the units button changes only what you see.`, { className: "hint" }),
-      zbReadout, slider, zbScale, zbSave, zbDefault, zbStatus);
+      zbReadout, slider, zbScale, zbDefault);
     const bandNow = () => ZB().resolveBand(st.calendar.zone_band);
     const pct = (c) => Math.max(0, Math.min(100, ((ZB().toDisplay(c, sys) - spec.min) / (spec.max - spec.min)) * 100));
     const shown = (c) => String(+ZB().toDisplay(c, sys).toFixed(spec.decimals));
@@ -145,7 +182,7 @@
     const moveBand = (which, input, commit) => {
       const next = ZB().moveHandle(bandNow(), which, ZB().fromDisplay(Number(input.value), sys));
       st.calendar = { ...st.calendar, zone_band: { lo_c: next.lo_c, hi_c: next.hi_c } };
-      st.touched = true; st.error = ""; st.saveError = "";
+      st.touched = true; st.saveError = "";
       root.ofddOccCalendars[site] = st.calendar;
       drawBand(); drawState();
       if (commit) redraw();            // the charts preview the band when the handle is released
@@ -159,98 +196,65 @@
       st.calendar = { ...st.calendar, zone_band: { lo_c: d.lo_c, hi_c: d.hi_c } };
       st.touched = true; root.ofddOccCalendars[site] = st.calendar; drawBand(); drawState(); redraw();
     });
-    const applyCalendar = (cal, err) => {
-      if (err) { st.error = err; drawState(); return; }
-      try {
-        st.calendar = O().normalizeCalendar({ ...cal, timezone: zone.value });
-        st.touched = true;
-        root.ofddOccCalendars[site] = st.calendar;
-        st.error = ""; st.saveError = "";
-        redraw();
-      } catch (e) { st.error = e.message || String(e); }
-      drawState();
-    };
-    const updateZone = () => {
-      try {
-        st.calendar = O().normalizeCalendar({ ...st.calendar, timezone: zone.value });
-        st.touched = true;
-        root.ofddOccCalendars[site] = st.calendar;
-        st.error = ""; st.saveError = "";
-        if (st.gridApi) st.gridApi.setCalendar(st.calendar);
-        redraw();
-      } catch (e) { st.error = e.message || String(e); }
-      drawState();
-    };
-    const gridApi = SG() && SGUI() ? SGUI().mountScheduleGrid(gridHost, {
-      getCalendar: () => ({ ...st.calendar, timezone: zone.value }),
-      onChange: applyCalendar,
-      disabled: () => st.busy || viewOnly,
-    }) : null;
-    st.gridApi = gridApi;
+
+    // ---- one Save for the whole document ----
+    const save = button("Save", "occSave", " primary");
+    const status = node("span", "", { className: "hint", role: "status", id: "occStatus" });
+    const saveBar = node("div", null, { className: "occ-save" });
+    saveBar.append(save, status);
+    const defHours = hoursText(O().occupiedHoursPerWeek(O().defaultCalendar()));
+    const unsaved = { option: "From the `schedule` app option. Save to give this site its own calendar.",
+      default: `Not saved yet. The site's NF schedule applies when it has one, else this default (${defHours} a week).` };
     const drawState = () => {
       if (!save.isConnected) return;
-      const h = O().occupiedHoursPerWeek(st.calendar);
-      hours.textContent = `Bare-min occupied hours/week: ${h}`;
-      const dirty = JSON.stringify(st.calendar) !== st.saved;
-      save.textContent = st.stored ? "Save occupancy calendar" : "Save and use this calendar";
-      const defHours = +O().occupiedHoursPerWeek(O().defaultCalendar()).toFixed(2);
-      status.textContent = st.option
-        ? st.error || st.optionError || (st.touched
-          ? "Read only here: copy the JSON below into the `schedule` app option in the NF console to use it (the charts preview it)"
-          : st.stored ? "Using the `schedule` app option (change it in the NF console)"
-            : `No \`schedule\` app option set: the site's NF schedule, else the default (${defHours} h/week), applies`)
-        : st.error || st.saveError || (st.busy ? "Saving…" : !st.stored && !st.touched
-          ? `Not saved yet: the weekly charts use the site's NF schedule, else the default (${defHours} h/week), until you save`
-          : dirty ? "Unsaved changes (the charts preview them)" : `Saved (revision ${st.revision})`);
-      if (st.option) { optionJson.value = JSON.stringify(st.calendar, null, 2); save.hidden = true; zbSave.hidden = true; }
-      // a failed Save keeps the draft and leaves Save enabled to retry; only an invalid draft disables it
-      save.disabled = st.option || st.busy || !!st.error || (!dirty && !st.saveError);
-      zbSave.disabled = save.disabled; zbDefault.disabled = st.busy; zbLo.disabled = st.busy; zbHi.disabled = st.busy;
-      zbStatus.textContent = status.textContent;
-      reset.disabled = st.busy;
-      zone.disabled = st.busy;
-      if (viewOnly) {                  // no login: show the calendar and the range, nothing to edit or save
-        status.textContent = st.optionError || (st.stored ? "Read-only view" : `Read-only view: no calendar is saved, so the site's NF schedule, else the default (${defHours} h/week), applies`);
-        zbStatus.textContent = "";
-        for (const b of [save, reset, zbSave, zbDefault, optionJson]) b.hidden = true;
+      const dirty = JSON.stringify(st.calendar) !== st.saved, changed = st.source === "saved" ? dirty : st.touched;
+      const isDefault = JSON.stringify(st.calendar.days) === JSON.stringify(O().defaultCalendar().days);
+      badge.textContent = isDefault ? "Default schedule" : "Custom schedule";
+      hours.textContent = `${hoursText(O().occupiedHoursPerWeek(st.calendar))} a week`;
+      const weekly = O().calendarSchedule(st.calendar).weekly;
+      DAYS.forEach((d, i) => {
+        const day = st.draft.days[d], r = rows[d], bad = day.occupied && (O().minutesOf(day.start) == null || O().minutesOf(day.end) == null);
+        r.on.checked = day.occupied;
+        // a half-typed time reads as "": writing it back would wipe what the user has typed so far
+        for (const f of ["start", "end"]) if (r[f].value !== day[f]) r[f].value = day[f];
+        r.on.disabled = viewOnly || st.busy;
+        r.start.disabled = r.end.disabled = viewOnly || st.busy || !day.occupied;
+        const next = !bad && day.occupied && O().minutesOf(day.end) <= O().minutesOf(day.start);
+        r.sum.textContent = !day.occupied ? "Closed" : bad ? "–" : hoursText(O().dayHours(day)) + (next ? ", ends next day" : "");
+        r.bar.draw(weekly[i]);
+      });
+      zone.value = st.draft.timezone;
+      status.className = st.error || st.saveError ? "bad" : "hint";
+      if (viewOnly) {
+        status.textContent = st.source === "default" ? `Read-only view. No calendar is saved: the site's NF schedule applies when it has one, else this default (${defHours} a week).` : "Read-only view";
+        for (const b of [save, reset, copyMonday, zbDefault]) b.hidden = true;
         for (const i of [zone, zbLo, zbHi]) i.disabled = true;
+        return;
       }
+      status.textContent = st.error ? `Not saved: ${st.error}` : st.saveError || (st.busy ? "Saving…" : changed ? "Unsaved changes" : st.source === "saved" ? `Saved (revision ${st.revision})` : unsaved[st.source]);
+      // a failed Save keeps the draft and leaves Save enabled to retry; only an invalid draft disables it
+      save.disabled = st.busy || !!st.error || (!dirty && !st.saveError);
+      for (const i of [zone, reset, copyMonday, zbDefault, zbLo, zbHi]) i.disabled = st.busy;
     };
-    zone.addEventListener("input", updateZone);
-    reset.addEventListener("click", () => {
-      const cal = O().defaultCalendar(zone.value);
-      zone.value = cal.timezone;
-      st.calendar = cal;
-      st.touched = true;
-      root.ofddOccCalendars[site] = st.calendar;
-      if (gridApi) gridApi.setCalendar(cal);
-      st.error = ""; redraw(); drawState();
-    });
-    const doSave = async () => {
+    save.addEventListener("click", async () => {
       st.busy = true; drawState();
       try {
         const ans = await root.ofddTuning.callHook({ action: "save", site, scope: "site", rule_id: O().RULE_ID,
           expected_revision: st.revision, overrides: { version: 1, calendar: st.calendar } });
         if (!ans.ok) throw new Error(ans.error || "Save failed");
         st.calendar = O().normalizeCalendar(ans.calendar);
-        st.saved = JSON.stringify(st.calendar); st.revision = ans.revision; st.saveError = ""; st.stored = true;
+        st.draft = { timezone: st.calendar.timezone, days: copy(st.calendar.days) };
+        st.saved = JSON.stringify(st.calendar); st.revision = ans.revision; st.saveError = ""; st.source = "saved"; st.touched = false;
         root.ofddOccCalendars[site] = st.calendar;
         if (root.ofddSqlAnalyticsWire && root.ofddSqlAnalyticsWire.clearMemo) root.ofddSqlAnalyticsWire.clearMemo();
-        if (st.gridApi) st.gridApi.setCalendar(st.calendar);
         redraw();
       } catch (e) { st.saveError = `Not saved: ${e.message || e} (your changes are kept; Save to retry)`; }
       // the editor on screen may be a newer render of this site (a theme change during Save): refresh that one
       finally { st.busy = false; if (st.view) st.view(); }
-    };
-    save.addEventListener("click", doSave);
-    zbSave.addEventListener("click", doSave);     // one document: the calendar and its zone range save together
-    // DuckDB: no Save button, the current draft as the JSON to paste into the `schedule` app option
-    const optionJson = node("textarea", null, { id: "occOptionJson", readOnly: true, rows: 12, className: "occ-json" });
-    optionJson.setAttribute("aria-label", "Calendar JSON for the schedule app option");
-    details.append(sum, hours, note, zoneLabel, gridHost, node("p", "Drag to paint occupied hours; double-click or Delete/Backspace clears a cell; Shift+drag erases.", { className: "hint" }), save, reset, status);
-    if (st.option) details.append(optionJson);
+    });
     st.view = () => { drawBand(); drawState(); };
-    host.replaceChildren(zbPanel, details); drawBand(); drawState();
+    host.className = "panel occ-editor";
+    host.replaceChildren(title, note, table, tools, zbPanel, saveBar); drawBand(); drawState();
   }
   root.ofddOccupancyEditor = { render };
 })(typeof globalThis !== "undefined" ? globalThis : this);

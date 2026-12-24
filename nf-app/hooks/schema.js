@@ -18,12 +18,13 @@
 //
 // It also returns `settings`, the display settings the page needs and a viewer with no login cannot read from NF's app
 // list (which holds the database connection): time zone, weather switch, single-feeder switch, whether Timescale is set
-// (yes / no), and the occupancy calendar: the `schedule` option, or each site's saved calendar on Timescale. See
+// (yes / no), and the occupancy calendar: the `schedule` option and each site's saved calendar. See
 // publicSettings: only checked values of named options leave NF.
 const settings = require('./lib/settings.js');
 const ts = require('./lib/timescale.js');
 const engineBuild = require('./lib/engine-build.js');
 const occupancy = require('../static/occupancy.js');
+const calendarFile = require('./lib/calendar-store.js');
 
 /** The display options a viewer with no login gets. Each is checked first, so text put in the wrong option never leaves NF. */
 function publicSettings(/** @type {any} */ config) {
@@ -40,12 +41,14 @@ function publicSettings(/** @type {any} */ config) {
   return out;
 }
 
+const bySite = (/** @type {any[]} */ rows) => Object.fromEntries(rows.filter((r) => r.parameters && r.parameters.calendar).map((r) => [r.site_id, r.parameters.calendar]));
+
 /** Saved occupancy calendars, { site: calendar }. Best effort: the probe must answer even when the table is missing. */
 async function savedCalendars(/** @type {any} */ client) {
   await client.query('SAVEPOINT calendars');
   try {
     const rows = await ts.activeRuleConfigs(client, { ruleId: occupancy.RULE_ID });
-    return Object.fromEntries(rows.filter((r) => r.parameters && r.parameters.calendar).map((r) => [r.site_id, r.parameters.calendar]));
+    return bySite(rows);
   } catch (e) {
     await client.query('ROLLBACK TO SAVEPOINT calendars');
     return {};
@@ -60,6 +63,8 @@ async function handle({ sdk, config: rawConfig = {}, client: given, loadDuckdb }
   const log = (/** @type {string} */ m) => (sdk && sdk.logEvent ? sdk.logEvent(m) : console.log(m));
   const config = settings.normalizeConfig(rawConfig);
   const shown = publicSettings(config);
+  const store = calendarFile.storeOf(config);
+  if (store) { try { shown.calendars = bySite(await store.activeRuleConfigs(null)); } catch (e) { /* the fdd hook logs why */ } }
   const done = (/** @type {any} */ result) => {
     const fields = engineBuild.statusFields(loadDuckdb, config);
     const out = { ...result, ...fields, settings: shown };

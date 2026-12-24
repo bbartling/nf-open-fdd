@@ -51,6 +51,10 @@ async function connect(config = {}) {
     Object.assign(opts, { host: config.host, port: config.port || 5432, database: config.database || "postgres", user: config.user });
   }
   const pw = config.passwordEnv ? process.env[config.passwordEnv] : config.password;
+  if (config.passwordEnv && !pw) {
+    throw new Error(`the "timescale" option names the environment variable ${config.passwordEnv} (passwordEnv), and the hook does not see it. `
+      + 'Variables set on the NF container do not reach hooks on NF 3.10: use "password" instead (timescale/README.md)');
+  }
   if (pw) opts.password = pw;
   if (config.ssl) opts.ssl = config.ssl;
   opts.application_name = "open-fdd";

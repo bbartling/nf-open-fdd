@@ -1534,7 +1534,9 @@ def cmd_install(c, m: dict, a, clock=time.monotonic, sleep=time.sleep) -> int:
         intended_hooks = {h["id"] for h in m["hooks"] if not a.hooks or h["id"] in a.hooks} if not a.skip_hooks else set()
         new_hooks = intended_hooks - set(old_hooks)
         old_options = prior.get("options", [])
-        old_configuration = prior.get("configuration", {})
+        # NF keeps the values in the app's configuration but shows them only inside each option, never as `configuration`.
+        old_configuration = {**{o["name"]: o["value"] for o in old_options if o.get("name") and o.get("value")},
+                             **(prior.get("configuration") or {})}
     else:
         old_files = old_hooks = old_options = old_configuration = None
         new_paths = new_hooks = set()
@@ -2042,7 +2044,8 @@ def probe_verdict(got: dict) -> tuple[str, str]:
 # What hooks/schema.js needs at run time: itself, the two libs it requires, and static/units.js (required by
 # lib/timescale.js). tests/test_nf_app_install.py checks this list against the real require() graph. The only npm
 # package involved is pg (loaded lazily by lib/timescale.js), which every Timescale install already has.
-PROBE_FILES = ("/hooks/schema.js", "/hooks/lib/engine-build.js", "/hooks/lib/history-dedup.js", "/hooks/lib/settings.js",
+PROBE_FILES = ("/hooks/schema.js", "/hooks/lib/calendar-store.js", "/hooks/lib/engine-build.js", "/hooks/lib/history-dedup.js",
+               "/hooks/lib/settings.js",
                "/hooks/lib/timescale.js", "/static/engine-build.json", "/static/occupancy.js", "/static/zone-band.js", "/static/units.js")
 PROBE_DEP = "pg"
 PROBE_LEFTOVER = ("The probe files and the `schema` hook were put on the box ahead of the install; nothing else was "

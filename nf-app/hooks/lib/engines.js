@@ -554,6 +554,18 @@ async function createDuckDb(pack, opts = {}) {
       });
       loaded = true;
     },
+    /**
+     * The synthesized occupancy_status (at(ms) -> occupied) on every loaded row of this equipment, after load(). The Parquet rows
+     * keep the value of the run that wrote them; the calendar may have changed since. Same as the TimescaleDB engine.
+     */
+    async occupancy(equipId, at) {
+      const mine = `equipment_id = '${String(equipId).replace(/'/g, "''")}'`;
+      const stamps = duckRows(await conn.runAndReadAll(`SELECT DISTINCT CAST(epoch_ms(timestamp_utc) AS DOUBLE) AS ms FROM history WHERE ${mine}`)).map((r) => Number(r.ms));
+      if (!stamps.length) return 0;
+      const occupied = stamps.filter((ms) => at(ms));
+      await conn.run(`UPDATE history SET occupancy_status = ${occupied.length ? `CASE WHEN epoch_ms(timestamp_utc) IN (${occupied.map((ms) => Math.trunc(ms)).join(", ")}) THEN 1.0 ELSE 0.0 END` : "0.0"} WHERE ${mine}`);
+      return stamps.length;
+    },
     /** sql: optional { sql, timeline_sql } re-rendered with tuning overrides (#1589); default the pack's. */
     async query(ruleId, sql) { return runSql(ruleId, ruleOf(ruleId, sql).sql, "query"); },
     async timeline(ruleId, sql) {

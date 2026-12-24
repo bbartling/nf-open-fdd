@@ -98,7 +98,8 @@ function bindRoles(roles, pool, catalog, equipRec = null) {
     out[role] = !def ? [] : pool
       .map((p) => [roleScore(p, role, def, equipMarkers), p])
       .filter(([s]) => s > 0)
-      .sort((a, b) => b[0] - a[0] || a[1].name.localeCompare(b[1].name))
+      // plain character order, as core's Python binding: localeCompare depends on the browser and on the hook's locale
+      .sort((a, b) => b[0] - a[0] || (a[1].name < b[1].name ? -1 : a[1].name > b[1].name ? 1 : 0))
       .map(([, p]) => p);
   }
   return out;

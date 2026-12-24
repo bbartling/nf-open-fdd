@@ -387,7 +387,6 @@ const server = http.createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) 
     const app = { id: installApp.id, name: installApp.name, description: "", runtime: "RUNTIME_NODE_JS", compatibilityDate: "",
       hooks: installApp.hooks, files, gitUrl: "", status: installApp.status, options, minNfVersion: "", statusMessage: "",
       // mock-only, and only after the test set-up call: the installer tests read back what they PATCHed (real NF lists no such field)
-      ...(installFixture ? { configuration: installApp.configuration } : {}),
       auth: { apiKey: { scopes: ["normalgw.hpl.v1.readwrite"], clientId: "<redacted>", clientSecret: "<redacted>" } } };
     return json(res, 200, { applications: [app], totalCount: "1" });
   }
@@ -421,7 +420,14 @@ const server = http.createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) 
     return json(res, 200, { success: true });
   }
   if (p === "/api/v1/apps/open-fdd" && req.method === "PATCH") {
-    for (const field of b.updateMask || []) if (field in b) installApp[field] = b[field];
+    // As NF 3.10: `options` defines the options and keeps the values they had, `configuration` sets values one by one, and a
+    // GET shows a value only inside its option. A client that sends back an empty configuration changes nothing.
+    const values = new Map((installApp.options || []).map((o) => [o.name, o.value]));
+    for (const field of b.updateMask || []) {
+      if (field === "options" && b.options) installApp.options = b.options.map(({ value, ...o }) => ({ ...o, value: values.get(o.name) ?? { string: "" } }));
+      else if (field === "configuration") installApp.options = installApp.options.map((o) => (b.configuration?.[o.name] ? { ...o, value: b.configuration[o.name] } : o));
+      else if (field in b) installApp[field] = b[field];
+    }
     return json(res, 200, { success: true });
   }
   if (p === "/api/v1/apps/open-fdd/hooks" && req.method === "POST") {

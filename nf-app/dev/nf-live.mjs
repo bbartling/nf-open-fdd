@@ -55,13 +55,15 @@ export async function repeat({ id, request }, auth, uuid) {
 // present only on points that have reported, come from a driver, or sit on a page that is not the last
 const PER_POINT = ["latestValue", "hpldata", "nextPageToken"];
 /** How a live answer differs from its recording: status, content type, JSON shape. */
-export function differences(answer, { response }) {
+export function differences(answer, { response, optional = [], also = [] }) {
   const out = [];
+  // NF 3.10 builds differ in a few answers: `also` lists another status and type, `optional` the keys only some builds send
+  if (also.some((o) => answer.status === o.status && answer.contentType === o.contentType)) return out;
   if (answer.status !== response.status) out.push(`status ${answer.status}, recorded ${response.status}`);
   if (answer.contentType !== response.contentType) out.push(`content type ${knownType(answer.contentType) || "none"}, recorded ${response.contentType || "none"}`);
   if (out.length || response.contentType !== "application/json") return out;
   // compared scrubbed, so a problem names a known key or a token, never a live name
-  return shapeProblems(scrub(answer.body, "", Infinity), response.body, { optional: PER_POINT }).slice(0, 10);
+  return shapeProblems(scrub(answer.body, "", Infinity), response.body, { optional: [...PER_POINT, ...optional] }).slice(0, 10);
 }
 
 // ---------------------------------------------------------------- scrubbing

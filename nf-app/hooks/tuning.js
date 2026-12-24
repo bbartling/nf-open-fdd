@@ -20,6 +20,7 @@ const startArgs = require('./lib/start-hook-args.js');
 const roleLimits = require('./lib/role-limits.js');
 const ruleTuning = require('./lib/rule-tuning.js');
 const occupancy = require('../static/occupancy.js');
+const calendarFile = require('./lib/calendar-store.js');
 const fs = require('fs');
 const path = require('path');
 
@@ -202,7 +203,7 @@ async function handleRuleParams({ ts, client, a, pack, log }) {
  * read by the Overview's weekly runtime charts and the analytics hook. Returns the effective calendar (the saved one,
  * else the default Mon-Fri 06:00-18:00) and bare_min_occ_hours_per_week computed from it.
  */
-async function handleOccCalendar({ ts, client, a, log }) {
+async function handleOccCalendar({ ts, client, a, log, option = null }) {
   if (a.scope !== roleLimits.SITE_SCOPE) throw new Error(`${occupancy.RULE_ID} is per site: scope must be "site"`);
   const ruleId = occupancy.RULE_ID;
   const activeOf = async () => Object.fromEntries((await ts.activeRuleConfigs(client, { siteId: a.site, ruleId })).map((r) => [r.scope_key, { revision: r.revision, parameters: r.parameters }]));
@@ -219,7 +220,9 @@ async function handleOccCalendar({ ts, client, a, log }) {
     if (!old) throw new Error(`no revision ${a.revision} for ${ruleId} ${a.scope}`);
     candidate = old.reset ? { version: 1, reset: true, rollback_of: a.revision } : { ...occupancy.normalizeCalendarOverride({ version: 1, calendar: old.calendar }), rollback_of: a.revision };
   }
-  const calendar = candidate && !candidate.reset && candidate.calendar ? occupancy.normalizeCalendar(candidate.calendar) : occupancy.defaultCalendar();
+  const saved = candidate && !candidate.reset && candidate.calendar;
+  // nothing saved: the app option `schedule` applies, as in the fdd hook; then the default
+  const calendar = saved ? occupancy.normalizeCalendar(candidate.calendar) : option || occupancy.defaultCalendar();
   let revision;
   if (['save', 'reset', 'rollback'].includes(a.action)) {
     revision = await ts.appendRuleConfigRevision(client, {
@@ -234,7 +237,7 @@ async function handleOccCalendar({ ts, client, a, log }) {
   return {
     ok: true, action: a.action, site: a.site, scope: a.scope, rule_id: ruleId,
     written: revision != null, ...(revision != null ? { revision } : {}),
-    active, calendar, source: candidate && !candidate.reset && candidate.calendar ? 'saved' : 'default',
+    active, calendar, source: saved ? 'saved' : option ? 'option' : 'default',
     bare_min_occ_hours_per_week: occupancy.occupiedHoursPerWeek(calendar), history,
   };
 }
@@ -244,14 +247,21 @@ async function handleOccCalendar({ ts, client, a, log }) {
  */
 async function handle({ sdk, args = {}, config = {}, connect, templates, pack: packIn }) {
   const log = (m) => (sdk && sdk.logEvent ? sdk.logEvent(m) : console.log(m));
+  const answer = (/** @type {any} */ r) => { log(JSON.stringify(r)); return r; };
   let result;
   let client = null;
   let owned = false;
   try {
     const a = parseArgs(args);
+    const cfg = settings.normalizeConfig(config);
+    let option = null;
+    if (a.rule_id === occupancy.RULE_ID) {
+      try { option = settings.parseSchedule(cfg.schedule, occupancy.normalizeCalendar); } catch (e) { log(`${errText(e)}; ignored`); }
+      const store = connect ? null : calendarFile.storeOf(cfg);
+      if (store) return answer(await handleOccCalendar({ ts: store, client: null, a, log, option }));
+    }
     const pack = packIn || (!templates ? loadPack() : null);
     const tpl = templates || (pack && pack.role_limit_templates) || loadTemplates();
-    const cfg = settings.normalizeConfig(config);
     const ts = require('./lib/timescale.js');
     if (connect) client = await connect(cfg);
     else {
@@ -279,7 +289,7 @@ async function handle({ sdk, args = {}, config = {}, connect, templates, pack: p
         throw e;
       }
     } else if (ruleId === occupancy.RULE_ID) {
-      result = await handleOccCalendar({ ts, client, a, log });
+      result = await handleOccCalendar({ ts, client, a, log, option });
     } else if (ruleId === roleLimits.LIMITS_RULE_ID) {
       result = await handleRoleLimits({ ts, client, a, tpl, log });
     } else {
@@ -290,9 +300,7 @@ async function handle({ sdk, args = {}, config = {}, connect, templates, pack: p
   } finally {
     if (client && owned) { try { await client.end(); } catch (_) { /* closing */ } }
   }
-  const text = JSON.stringify(result);
-  log(text);
-  return result;
+  return answer(result);
 }
 
 module.exports = Object.assign(

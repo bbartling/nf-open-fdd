@@ -138,3 +138,28 @@ test("equipment no equipment rule covers is named in the run", duck, async () =>
   assert.ok(logs.some((l) => /CAV-1: only the sensor checks run; no rule is written for its equipment tags \(cav\)/.test(l)));
   assert.equal(pack.poll_seconds, 300);
 });
+
+test("DuckDB: the calendar saved on the Overview decides the occupied hours of the next run", duck, async () => {
+  const tuning = require("../hooks/tuning.js"), { defaultCalendar } = require("../static/occupancy.js");
+  const parquetDir = mkdtempSync(join(tmpdir(), "openfdd-run-"));
+  const model = [site("site-a"), equip("VAV-1", "vav")], points = [pt("zt", "VAV-1", ["zone", "air", "temp", "sensor"], { unit: "°C" })];
+  const save = async (thu, expected_revision) => {
+    const calendar = defaultCalendar("UTC");
+    for (const d of Object.keys(calendar.days)) calendar.days[d] = { occupied: false, start: "00:00", end: "01:00" };
+    calendar.days.thu = thu;
+    const answer = await tuning.handle({ sdk: { logEvent() {} }, config: { engine: "duckdb", parquetDir },
+      args: { action: "save", site: "site-a", rule_id: "OCC-CALENDAR", expected_revision, overrides: { version: 1, calendar } } });
+    assert.ok(answer.ok, answer.error);
+  };
+  try {
+    // NOW is Thursday 2026-11-05 12:02 UTC; the zone is at 30 °C all day
+    await save({ occupied: true, start: "02:00", end: "08:00" }, 0);
+    const open = await run(model, points, { zt: 30 }, { parquetDir });
+    assert.ok(open.logs.some((l) => /occupancy_status synthesized from calendar .*rev 1/.test(l)), open.logs.join("\n"));
+    const hours = open.result("VAV-1", "VAV-1").fault_hours;
+    assert.ok(Math.abs(hours - 6) < 0.3, `six occupied hours, got ${hours}`);
+    await save({ occupied: true, start: "02:00", end: "04:00" }, 1);
+    const shorter = (await run(model, points, { zt: 30 }, { parquetDir })).result("VAV-1", "VAV-1").fault_hours;
+    assert.ok(Math.abs(shorter - 2) < 0.3, `two occupied hours, got ${shorter}`);
+  } finally { rmSync(parquetDir, { recursive: true, force: true }); }
+});

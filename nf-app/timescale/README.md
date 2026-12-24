@@ -96,8 +96,10 @@ The rule pack's helper functions belong to the role that ran first. Another role
 are the ones of the installed release; after an upgrade that changes them, let the owner run once or drop them.
 
 NF returns app options, the `timescale` option included, as plain text to every login that may list apps. Give the app a
-role with only the grants above, never the database owner. Where the NF runtime has the password in an environment
-variable, set `"passwordEnv": "NAME"` in the option instead of `password`, and the option holds no secret.
+role with only the grants above, never the database owner. Where a hook sees the password in an environment variable, set
+`"passwordEnv": "NAME"` in the option instead of `password`, and the option holds no secret. A variable set on the NF container
+(`docker run -e`, compose `environment`) does **not** reach hooks on NF 3.10, because its process supervisor (s6) starts them with a
+clean environment. The run then says which variable is missing; use `password` on such a box.
 
 Both `openfdd.nf_samples` and `fdd.input_sample` use `WITH (security_invoker = true)` and `openfdd_rt` receives
 `SELECT` only on those views (never `ALL TABLES IN SCHEMA openfdd` or write grants on the views), so `openfdd_rt`

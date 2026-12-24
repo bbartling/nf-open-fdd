@@ -67,3 +67,13 @@ test("a header or content type is kept only when every word of it is standard", 
   assert.equal(made("no-store", "application/json").contentType, "application/json");
   assert.match(made("no-store", "application/x-example-host-01").contentType, /^content-type-[0-9a-f]{8}$/);
 });
+
+test("answers that differ between NF 3.10 builds are accepted, anything else is still reported", () => {
+  const known = (id) => readOnlyRecordings().find((r) => r.id === id);
+  const local = known("bacnet__local_objects"), body = { ...local.response.body, totalCount: "3" };
+  assert.deepEqual(differences({ ...local.response, body }, local), []);
+  assert.equal(differences({ ...local.response, body: { totalCount: "3" } }, local).length, 1, "the objects themselves are not optional");
+  const root = known("static__redirect");
+  assert.deepEqual(differences({ status: 200, contentType: "text/html" }, root), []);
+  assert.equal(differences({ status: 404, contentType: "text/html" }, root).length, 2);
+});

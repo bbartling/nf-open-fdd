@@ -1,6 +1,3 @@
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
 const crypto = require('crypto');
 const engineBuild = require('./engine-build.js');
 const roleLimits = require('./role-limits.js');
@@ -46,21 +43,21 @@ async function pickEngine(http, wanted, timescaleConfig, hasDuckdb, buildId) {
   }
   return { kind, note: '' };
 }
-async function loadRoleLimitOverrides({ engine, pack, log, scheduleOption = null }) {
+async function loadRoleLimitOverrides({ engine, pack, log, scheduleOption = null, calendars = null }) {
   const summary = { source: 'shipped', revisions: 0, equips: 0, rule_revisions: 0, errors: /** @type {string[]} */ ([]) };
   /** @type {{ summary: typeof summary, forEquip: (siteId: string, equipId: string) => any, forRule: (siteId: string, equipId: string, ruleId: string) => any, occupancyCalendar: (siteId: string) => ({ revision: number, calendar: any } | null) }} */
   const none = { summary, forEquip: () => null, forRule: () => null, occupancyCalendar: () => null };
-  // The app option `schedule` (the DuckDB home of the calendar document) can carry the zone band too; a site's saved
-  // calendar band (Timescale rule_config) wins over it. Only a usable band counts (the lenient read, like a saved one).
+  // The app option `schedule` can carry the zone band too; a site's saved calendar band wins over it. Only a usable band counts (the lenient read, like a saved one).
   const ob = scheduleOption && scheduleOption.zone_band != null ? zoneBand.resolveBand(scheduleOption.zone_band) : null;
   const optionBand = ob && ob.source === 'saved' ? { lo_c: ob.lo_c, hi_c: ob.hi_c, revision: null, source: 'app_option_schedule' } : null;
-  const readFn = engine.ruleConfigOverrides || engine.roleLimitOverrides;
+  // DuckDB has no rule_config; its saved calendars come from the file next to the history (lib/calendar-store.js)
+  const readFn = engine.ruleConfigOverrides || engine.roleLimitOverrides || (calendars && (() => calendars.activeRuleConfigs(null)));
   if (!readFn && !optionBand) return none;
   let rows = [];
   if (readFn) {
     try { rows = await readFn(); } catch (e) {
       summary.errors.push(`could not read tuning overrides: ${errText(e)}`);
-      log(`tuning: could not read fdd.rule_config (${errText(e)}); shipped rules used`);
+      log(`tuning: could not read ${calendars ? 'the saved calendars' : 'fdd.rule_config'} (${errText(e)}); shipped rules used`);
       if (!optionBand) return none;
     }
   }
@@ -87,7 +84,7 @@ async function loadRoleLimitOverrides({ engine, pack, log, scheduleOption = null
   if (!pack.role_limit_templates) return { ...none, occupancyCalendar, zoneBand: siteZoneBand };   // a pack without tuning templates: calendar only
   const svRows = rows.filter((r) => !r.rule_id || r.rule_id === roleLimits.LIMITS_RULE_ID);
   const ruleRows = rows.filter((r) => r.rule_id && r.rule_id !== roleLimits.LIMITS_RULE_ID);
-  summary.source = rows.length ? 'fdd.rule_config' : 'app option schedule';
+  summary.source = rows.length ? (calendars ? 'calendars.json' : 'fdd.rule_config') : 'app option schedule';
   summary.revisions = svRows.length;
   summary.rule_revisions = ruleRows.length;
   const tpl = pack.role_limit_templates;
@@ -225,15 +222,6 @@ function duckdbPin() {
   } catch (e) { return '2.0.1-r.1'; }
 }
 
-function parquetDirOf(config) {
-  if (config.parquetDir) return String(config.parquetDir);
-  if (process.env.OPENFDD_PARQUET_DIR) return process.env.OPENFDD_PARQUET_DIR;
-  // node --test runs files in parallel (NODE_TEST_CONTEXT=child-v8; execArgv is empty in that child).
-  // A shared directory makes one run's coverage hide the next run's history.
-  if (process.env.NODE_TEST_CONTEXT) return fs.mkdtempSync(path.join(os.tmpdir(), 'openfdd-parquet-'));
-  return path.join(process.cwd(), 'openfdd-parquet');
-}
-
 module.exports = {
-  engineStopped, pickEngine, loadRoleLimitOverrides, duckdbPin, parquetDirOf,
+  engineStopped, pickEngine, loadRoleLimitOverrides, duckdbPin, parquetDirOf: engineBuild.parquetDirOf,
 };
