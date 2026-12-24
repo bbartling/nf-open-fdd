@@ -179,7 +179,7 @@
     <section class="panel" id="fddListPanel">
       <h2>Rules <span class="hint" id="fddListHint">faults first · click a rule to open it</span>
         <button class="btn" id="fddShowAll" type="button" aria-pressed="false">show all</button>
-        <button class="btn" id="fddRunNow" title="Run the open-fdd hook now (NF StartHook; needs the console login)">Run FDD now</button>
+        <button class="btn needs-login" id="fddRunNow" title="Run the open-fdd hook now (NF StartHook; needs the console login)">Run FDD now</button>
         <span class="hint" id="fddRunState"></span>
       </h2>
       <div class="fdd-list" id="fddList"></div>
@@ -194,7 +194,7 @@
         </div>
         <div class="fdd-head-verdict"><span class="fdd-badge" id="fddPlotVerdict"></span> <b id="fddPlotHours"></b></div>
         <div class="fdd-head-actions">
-          <button class="btn" id="fddTuneOpen" type="button" title="Tune this rule for this site or equipment">Tune…</button>
+          <button class="btn needs-login" id="fddTuneOpen" type="button" title="Tune this rule for this site or equipment">Tune…</button>
           <button class="btn" id="fddPlotClose" type="button" aria-label="Close rule detail (Esc)">Close</button>
         </div>
       </header>
@@ -268,7 +268,7 @@
   <!-- Export: CSV download of point history (export.js) -->
   <section class="tab" id="tab-export">
     <section class="panel">
-      <h2>Export CSV <span class="hint">joined device I/O and published FDD results in stored units · opens in Excel</span></h2>
+      <h2>Export CSV <span class="hint">joined device I/O and published FDD results · opens in Excel</span></h2>
       <div id="exRangeControl"></div><p id="exRangeStatus" class="hint" role="status"></p>
       <div class="exbar">
         <button class="btn primary" id="exGo" type="button">Download CSV</button>
@@ -276,7 +276,7 @@
       </div>
       <div class="sub" id="exStatus" role="status"></div>
       <p class="sub">Columns: <code>timestamp</code> (site local time), <code>timestamp_utc</code>, then one column per modeled I/O point and FDD result as <code>equip point [unit]</code>.
-        Values use NF stored units and raw history types (<code>true</code>/<code>false</code> for Boolean points, <code>0</code>/<code>1</code> for fault timelines, blank when missing or unassessed).
+        Values are in the units chosen at the top of the page; each column header names its unit. Boolean points are <code>1</code>/<code>0</code> (or <code>true</code>/<code>false</code> where NF sends them that way), fault timelines <code>1</code>/<code>0</code>; blank means missing or not assessed.
         Exact source timestamps are joined when possible; denser ranges fall back to aligned buckets with explicit resolution disclosure.</p>
     </section>
   </section>

@@ -480,7 +480,7 @@ def cmd_status(c: Console, m: dict) -> int:
     print(f"  files={[f['path'] for f in a.get('files', [])]}")
     for h in a.get("hooks", []):
         rt = c.call("GET", f"/api/v1/apps/{app_id}/hooks/{h['id']}/runtimes")
-        runs = c.call("GET", f"/api/v1/apps/{app_id}/hooks/{h['id']}/runs?page_size=5&include_results=true")
+        runs = c.call("GET", f"/api/v1/apps/{app_id}/hooks/{h['id']}/runs?page_size=5&include_results=true&include_logs=true")
         print(f"hook {h['id']}: mode={h.get('mode')} status={h.get('status')} "
               f"schedule={h.get('schedule', {}).get('rrule', '').replace(chr(10), ' ')} "
               f"scheduler_last_run={rt.get('scheduler', {}).get('lastRun')}")
@@ -708,7 +708,7 @@ def save_remote_files(drift: dict, folder: Path) -> list[Path]:
 
 # NF owns or generates these in every app: never removed by push, never reported as leftovers by doctor.
 NF_OWNED_FILES = frozenset({"/app.json", "/static/version.json", "/package-lock.json"})
-NF_OWNED_PREFIXES = ("/hooks-update/", "/node_modules/")
+NF_OWNED_PREFIXES = ("/hooks-update/", "/node_modules/", "/openfdd-parquet/")   # the last: the fdd hook's own history
 SAFE_APP_PATH = re.compile(r"/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*")
 
 
@@ -914,10 +914,17 @@ def cmd_push(c: Console, m: dict, skip_hooks: bool = False, only_hooks: list[str
     # starts without its packages records a failed run.
     if not skip_deps:
         report_deps(install_deps(c, m, clock, sleep), app_id)
+    stuck: list[str] = []       # retired hooks NF would not delete: the push still finishes, then reports them
     if not skip_hooks and not only_hooks:      # before their files go
         for hook_id in retired_hooks(m, [h.get("id") for h in (c.app(app_id) or {}).get("hooks") or []]):
-            c.call("DELETE", f"/api/v1/apps/{app_id}/hooks/{urllib.parse.quote(hook_id, safe='')}")
-            print(f"removed retired hook {hook_id}")
+            try:
+                c.call("DELETE", f"/api/v1/apps/{app_id}/hooks/{urllib.parse.quote(hook_id, safe='')}")
+                print(f"removed retired hook {hook_id}")
+            except SystemExit as e:
+                stuck.append(hook_id)
+                print(f"push: could not remove retired hook {hook_id} ({e}); continuing")
+    if stuck:                   # their files are still in use: keep every leftover, the next push offers them again
+        keep_files = True
     report_leftovers(leftovers, "push", force, keep_files)
     removed = set(remove_leftovers(c, app_id, leftovers_to_remove(leftovers, force, keep_files)))
     # A leftover that was kept stays in the push manifest, so doctor and the next push still know this tool wrote it.
@@ -951,6 +958,10 @@ def cmd_push(c: Console, m: dict, skip_hooks: bool = False, only_hooks: list[str
     # The runtime caches the hook module (and the installed packages); restart so new code is loaded.
     c.call("PATCH", f"/api/v1/apps/{app_id}/restart", {})
     print("restarted app runtimes")
+    if stuck:
+        print(f"push: this version is installed and running, but {len(stuck)} retired hook(s) are still on the box: "
+              f"{', '.join(stuck)}. Run push again to remove them.")
+        return EXIT_FAILED
     return 0
 
 
@@ -1159,11 +1170,18 @@ def replaced_ids(m: dict) -> list[str]:
     return [i for i in dict.fromkeys(m.get("replaces") or []) if i != own]
 
 
+def login_text(c) -> str:
+    """What a successful app listing proves about the login: nothing when NF gives the same answer without one."""
+    if c.probe("/api/v1/apps")[0] == 200:
+        return "NF answers without a login at this address, so the console login was not checked"
+    return "console login accepted (Caddy and NF both let it through)"
+
+
 def preflight(c, m: dict) -> dict:
     """Check auth (raises the clear 401 message), then report this app and its predecessors on the box."""
     apps = {a["id"]: a for a in c.apps()}   # a 401 here carries the which-layer explanation
     app_id = m["application"]["id"]
-    print("preflight: console login accepted")
+    print("preflight: " + login_text(c))
     cur = apps.get(app_id)
     if cur:
         print(f"preflight: {app_id} already installed, version {option_value(cur, 'version') or 'unknown'} "
@@ -2025,7 +2043,7 @@ def probe_verdict(got: dict) -> tuple[str, str]:
 # lib/timescale.js). tests/test_nf_app_install.py checks this list against the real require() graph. The only npm
 # package involved is pg (loaded lazily by lib/timescale.js), which every Timescale install already has.
 PROBE_FILES = ("/hooks/schema.js", "/hooks/lib/engine-build.js", "/hooks/lib/history-dedup.js", "/hooks/lib/settings.js",
-               "/hooks/lib/timescale.js", "/static/engine-build.json", "/static/units.js")
+               "/hooks/lib/timescale.js", "/static/engine-build.json", "/static/occupancy.js", "/static/zone-band.js", "/static/units.js")
 PROBE_DEP = "pg"
 PROBE_LEFTOVER = ("The probe files and the `schema` hook were put on the box ahead of the install; nothing else was "
                   "changed (the app keeps its current version, hooks and settings).")
@@ -2622,7 +2640,8 @@ def cmd_doctor(c, m: dict, now: datetime.datetime | None = None, environ=None) -
         status = getattr(e, "status", 0)
         line("FAIL", getattr(e, "kind", "") or ("auth" if status in (401, 403) else "console"), str(e))
         return 1
-    line("PASS", "auth", "console login accepted (Caddy and NF both let it through)")
+    login = login_text(c)
+    line("PASS" if "accepted" in login else "SKIP", "auth", login)
     for lvl, what, text in host_health(c):        # report-only: WARN / SKIP never fail doctor (#1615)
         line(lvl, what, text)
     a = apps.get(app_id)
@@ -2656,7 +2675,7 @@ def cmd_doctor(c, m: dict, now: datetime.datetime | None = None, environ=None) -
         line("PASS", "deps", "none declared")
     for h in a.get("hooks", []):
         try:
-            runs = c.call("GET", f"/api/v1/apps/{app_id}/hooks/{h['id']}/runs?page_size=20&include_results=true")
+            runs = c.call("GET", f"/api/v1/apps/{app_id}/hooks/{h['id']}/runs?page_size=20&include_results=true&include_logs=true")
         except SystemExit as e:
             line("WARN", f"hook {h['id']}", f"could not read runs ({e})")
             continue

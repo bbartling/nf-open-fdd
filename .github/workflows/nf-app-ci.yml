@@ -90,6 +90,8 @@ jobs:
           assert not missing, f"manifest lists missing files: {missing}"
           listed = {pathlib.Path(rel).as_posix() for rel in m["files"].values()}
           on_disk = {p.relative_to("nf-app").as_posix() for p in pathlib.Path("nf-app/static").rglob("*") if p.is_file()}
+          # used by the tests and the contract only, never loaded by a page: kept in the repository, not on the box
+          on_disk -= {"static/plot-spec.js", *(f"static/roles/{n}" for n in ("openfdd-roles.json", "role-binding.json", "roles.sha256"))}
           assert on_disk <= listed, f"static files not in manifest: {sorted(on_disk - listed)}"
           print(f"manifest OK: {len(m['files'])} files, {len(m['hooks'])} hook(s)")
           # The UI shows VERSION (+ commit) via version.json written at deploy; keep the pins in step.

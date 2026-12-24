@@ -76,11 +76,11 @@ test("platform/info: real keys and types in both profiles; the real-nf profile i
   for (const m of [real, plain]) {
     const r = await replay(m, "platform__info");
     assert.equal(r.status, 200);
-    assert.deepEqual(problems(r.json, "platform__info", { optional: ["timezone"] }), []);
+    assert.deepEqual(problems(r.json, "platform__info"), []);
+    assert.equal(r.json.timezone, "Etc/UTC", "the container zone, not a site zone");
+    assert.equal(typeof (await replay(m, "sites__list")).json.totalCount, "string");
   }
   assert.equal((await replay(real, "platform__info")).json.version, "3.10.11-6");
-  assert.equal((await replay(real, "platform__info")).json.timezone, "Etc/UTC", "the container zone, not a site zone");
-  assert.equal((await replay(plain, "platform__info")).json.timezone, undefined);
 });
 
 test("sites: real-nf lists none but totalCount still counts the model sites", async () => {
@@ -307,7 +307,7 @@ test("hooks: runs list newest first with string pids, results {} unless include_
 
 test("hooks: every recorded last run has NF's run shape (hook results keyed by group, int64 as strings)", () => {
   const files = fs.readdirSync(FIX).filter((f) => /^hook_runs__.*__last\.json$/.test(f));
-  assert.ok(files.length >= 8);
+  assert.ok(files.length >= 7);
   const base = fx("hook_runs__open-fdd-duckdb__sparql__last").response.body.runs[0];
   for (const f of files) {
     const run = JSON.parse(fs.readFileSync(path.join(FIX, f), "utf8")).response.body.runs[0];

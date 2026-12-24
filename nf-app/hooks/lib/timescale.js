@@ -502,12 +502,28 @@ const coerce = (res) => {
 };
 
 /**
+ * True when every function of the pack's helper SQL is in schema fdd with exactly this release's body. They are then left
+ * alone: a run needs no DDL, and a role that did not create them (they belong to whoever ran first) can still run the rules.
+ */
+async function helpersInstalled(client, helpersSql) {
+  const wanted = [...helpersSql.matchAll(/CREATE OR REPLACE FUNCTION fdd\.(\w+)\([\s\S]*?\bAS (\$\w*\$)([\s\S]*?)\2/g)].map((m) => `${m[1]}\n${m[3]}`);
+  const { rows } = await client.query("SELECT proname, prosrc FROM pg_proc WHERE pronamespace = to_regnamespace('fdd')");
+  const here = new Set(rows.map((r) => `${r.proname}\n${r.prosrc}`));
+  return wanted.length > 0 && wanted.every((f) => here.has(f));
+}
+
+/**
  * Runs pack rules on the session's TEMP tables. The pack's helper SQL (schema fdd) is installed once per
  * connection. Returns { results: {ruleId: rows}, errors: {ruleId: message} }; a failing rule never stops the others.
  */
 async function runRules(client, pack, ruleIds) {
   if (!helpersDone.has(client)) {
-    await client.query(pack.helpers_sql);
+    if (!(await helpersInstalled(client, pack.helpers_sql))) {
+      // CREATE SCHEMA IF NOT EXISTS needs CREATE on the database even when the schema is there, and the runtime role has
+      // none (timescale/README.md). core.sql, run by the installer, has already created schema fdd: leave the statement out.
+      const { rows } = await client.query("SELECT to_regnamespace('fdd') IS NOT NULL AS ok");
+      await client.query(rows[0].ok ? pack.helpers_sql.replace(/^\s*CREATE SCHEMA IF NOT EXISTS fdd;[^\n]*$/m, "") : pack.helpers_sql);
+    }
     helpersDone.add(client);
   }
   const results = {};

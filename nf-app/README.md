@@ -51,9 +51,8 @@ is the last 7 days (`DEFAULT_RANGE_PRESET` in `charts.js`).
 ```bash
 node nf-app/dev/mock-nf.mjs                      # http://127.0.0.1:8765/api/v1/apps/static/open-fdd/
 node --test nf-app/tests/*.test.mjs              # unit + parity tests (no NF needed)
-python3 scripts/nf/build_rule_catalog.py         # after editing sql/fdd registry/role map/equipment_kinds.json or roles/openfdd-roles.json
-python3 scripts/nf/build_sql_pack.py             # after editing sql/fdd rules (re-renders + re-translates both packs)
-node scripts/nf/measure_engines.mjs sqlite 1 7   # engine memory/time check
+python3 scripts/take_core.py --core <checkout>   # a new core release: rebuilds the rule pack, the catalog and the other pinned copies
+node scripts/nf/measure_engines.mjs duckdb 1 7   # engine memory/time check
 ```
 
 Window-function stress (opt-in, not in CI): `node nf-app/tests/stress/window-stress.mjs [--procs N] [--equipment 4] [--days 7] [--rounds 2]`
@@ -105,10 +104,11 @@ The whole "API" of the app is these NF hooks (`POST /api/v1/apps/<id>/hooks/<hoo
 
 | Hook | Backend | Mode | Caller | Reads / writes |
 |---|---|---|---|---|
-| `fdd` | both | scheduled hourly (+ run-now) | dashboard (run-now, runs), installer, `export.js`, `rcx.js` | reads NF points + history; writes result points (and `openfdd.fdd_results` with the Timescale engine) |
+| `fdd` | both | scheduled hourly (+ run-now) | dashboard (run-now, runs), installer, `export.js`, `rcx.js` | reads NF points + history; writes result points (and `fdd.rule_result` with the Timescale engine) |
 | `weather` | both | scheduled every 20 min | writes the `*_web` global variables the pages and rules read | one shared source (`shared/hooks/open_meteo_weather.js`); writes 3 global variables; both backends also export them through the `exporters` list (default `bacnet-av`, only when NF's BACnet server is present; app option `bacnetMirror: false` removes it). App option `weather: false` = off: no outbound request, `{skipped, reason: "weather disabled"}`, rules fall back to the local OA sensor ([install reference](../docs/install.md)) |
 | `analytics` | both | on request | agents (`rcx-overview.js` exposes the entry points) | read-only; 6 tools via `args.tool`: `analyze_ahu_weekly_runtime`, `analyze_mechanical_cooling`, `analyze_economizer`, `get_fdd_fault_timeline`, `resolve_equipment_roles`, `explain_missing_rcx_view` |
 | `schema` | Timescale | on request | installer / `doctor` | read-only (`BEGIN TRANSACTION READ ONLY`); reports the Timescale `schema_version` |
+| `tuning` | Timescale | on request | dashboard (Tune…, occupancy calendar) | reads and saves rule settings and calendars in `fdd.rule_config`, revision-checked |
 | `history` | Timescale | on request | `doctor` and agents (charts read `/api/v1/point/data` directly); agent-only API | read-only; server-side bucketed history from Timescale |
 
 Tables the Timescale backend creates, only when the optional Timescale engine is installed (`timescale/install.sql`; `SCHEMA_VERSION` 3):
@@ -153,7 +153,7 @@ The no-`parquetDir` path (tests) still loads TEMP tables and does not spill.
 ## Rules this app follows
 
 - **Nothing site-specific in code:** sites, equips and points come from NF's Haystack model.
-- **One FDD math:** `sql/fdd` → packs; the SQLite pack must match Postgres on every rule (`engines.test.mjs`).
+- **One FDD math:** the pinned SQL pack runs unchanged on DuckDB and TimescaleDB.
 - **Faults look the same everywhere:** a 0/1 lane at the bottom of the plot (`rcxWithFaultLane`).
 - **Strict CSP:** no inline scripts/styles; all assets self-hosted except the pinned Clerk login script on the portal path.
-- **Light on the box:** NF resamples history; small edges use the SQLite engine; heavy work never runs on the box.
+- **Light on the box:** NF resamples history; heavy work never runs on the box.

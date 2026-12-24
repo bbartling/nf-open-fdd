@@ -59,7 +59,7 @@ const hook = async (id, args) => {
   const start = await call("POST", `/api/v1/apps/${app}/hooks/${id}`, { auth: AUTH.owner, body: args, step: `start ${id}` });
   assert.equal(start.status, 200, `start ${id}`);
   for (let i = 0; i < 60; i += 1) {
-    const { body } = await call("GET", `/api/v1/apps/${app}/hooks/${id}/runs?page_size=5&include_results=true`, { auth: AUTH.owner, step: `poll ${id}` });
+    const { body } = await call("GET", `/api/v1/apps/${app}/hooks/${id}/runs?page_size=5&include_results=true&include_logs=true`, { auth: AUTH.owner, step: `poll ${id}` });
     const run = body.runs.find((r) => r.pid === start.body.pid);
     if (run?.endTime) return run;
     await new Promise((resolve) => setTimeout(resolve, 1000));

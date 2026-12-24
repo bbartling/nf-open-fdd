@@ -286,6 +286,53 @@ def test_push_removes_a_retired_hook_and_then_its_file(tmp_path, capsys):
     assert "removed retired hook old" in capsys.readouterr().out
 
 
+def test_push_finishes_when_nf_will_not_delete_a_retired_hook(tmp_path, capsys):
+    """The new version must be complete and running, never half of two versions; the next push retries the delete."""
+    m, nf, clk = make_manifest(tmp_path), fake(), Clock()
+    (tmp_path / "old-hook.js").write_text("// old hook\n")
+    m["files"]["/hooks/old.js"] = "old-hook.js"
+    m["hooks"].append({**m["hooks"][0], "id": "old", "name": "old", "entryPoint": "/hooks/old.js"})
+    assert sync.cmd_push(nf, m, clock=clk, sleep=clk.sleep) == 0
+    del m["files"]["/hooks/old.js"]
+    m["hooks"].pop()
+    m["retiredHooks"] = ["old"]
+    real, refuse = nf.call, True
+
+    def call(method, path, *a, **k):
+        if refuse and method == "DELETE" and path.endswith("/hooks/old"):
+            raise sync.ApiError("DELETE hook -> HTTP 500", 500)
+        return real(method, path, *a, **k)
+
+    nf.call = call
+    n = len(nf.log)
+    assert sync.cmd_push(nf, m, clock=clk, sleep=clk.sleep) == sync.EXIT_FAILED
+    done = nf.log[n:]
+    assert ("PATCH", f"/api/v1/apps/{APP}/restart") in done
+    assert ("POST", f"/api/v1/apps/{APP}/files/static/version.json") in done
+    assert ("POST", f"/api/v1/apps/{APP}/hooks") in done, "the new hooks are registered"
+    assert (APP, "/hooks/old.js") in nf.files, "the hook that stays keeps its file"
+    out = capsys.readouterr().out
+    assert "retired hook(s) are still on the box: old. Run push again" in out
+    refuse = False
+    assert sync.cmd_push(nf, m, clock=clk, sleep=clk.sleep) == 0
+    assert (APP, "/hooks/old.js") not in nf.files
+
+
+def test_the_apps_own_history_files_are_neither_counted_nor_removed():
+    assert sync.nf_owned("/openfdd-parquet/samples/point_id=1/date=2026-01-01/part-a.parquet")
+    assert not sync.removable_path("/openfdd-parquet/checkpoint.json")
+
+
+@pytest.mark.parametrize(("anonymous", "level", "text"), [
+    (401, "[PASS] auth", "console login accepted"), (200, "[SKIP] auth", "the console login was not checked")])
+def test_doctor_says_when_the_login_was_not_checked(tmp_path, capsys, anonymous, level, text):
+    m, nf = make_manifest(tmp_path), fake()
+    nf.probe_result = (anonymous, {})
+    sync.cmd_doctor(nf, m)
+    line = next(x for x in capsys.readouterr().out.splitlines() if "] auth:" in x)
+    assert line.startswith(level) and text in line
+
+
 def test_this_release_retires_the_rdf_hooks():
     manifest = json.loads((Path(__file__).resolve().parents[1] / "nf-app/app.json").read_text(encoding="utf-8"))
     assert manifest["retiredHooks"] == ["sparql", "sparql-data", "rdf"]

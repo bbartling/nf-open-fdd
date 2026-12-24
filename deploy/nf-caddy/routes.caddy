@@ -3,15 +3,19 @@
 # One app, id open-fdd, on either storage backend (DuckDB or Timescale); the matchers name that app id.
 #
 #   open (no login)     the Open-FDD static app and the read-only calls the page makes
-#   no challenge        two calls the page makes that must not pop a browser login dialog
-#                       and must not succeed anonymously (app listing, tuning hook)
+#   no challenge        calls from the page that must not pop a browser login dialog (a wall TV
+#                       has nobody to close it) and must not succeed anonymously: the app
+#                       listing and the tuning, fdd and history hooks
+#   answered here       platform/info with no login: NF's answer holds the license, tenant and
+#                       machine ids, the server address and disk sizes; the page only needs to
+#                       know that this viewer has no login
 #   basic auth          everything else: NF console, app config, every write
 #
 # The login lives in auth.caddy next to this file (one line: `<user> <bcrypt hash>` from
 # `caddy hash-password`) and is never committed.
 #
 # A 401 with WWW-Authenticate on any sub-resource makes the browser show its login dialog
-# even when the dashboard document itself is open. Public routes never do that. The two
+# even when the dashboard document itself is open. Public routes never do that. The
 # no-challenge routes answer 403 with no WWW-Authenticate when the request has no
 # Authorization header, and still require the login when a credential is presented.
 
@@ -22,11 +26,11 @@
 	path /api/v1/apps/static/* /favicon.ico /favicon.png /favicon.svg /apple-touch-icon.png /apple-touch-icon-precomposed.png
 }
 @browserIcons path /favicon.ico /favicon.png /favicon.svg /apple-touch-icon.png /apple-touch-icon-precomposed.png
-# Read-only GETs the dashboard uses: history, platform info, BACnet server reads,
-# site timezone, occupancy schedules.
+# Read-only GETs the dashboard uses: history, BACnet server reads, site timezone,
+# occupancy schedules.
 @readGet {
 	method GET HEAD
-	path /api/v1/point/data /api/v1/platform/info
+	path /api/v1/point/data
 	path /api/v1/bacnet/configuration /api/v1/bacnet/local /api/v1/bacnet/ports /api/v1/bacnet/readproperty
 	path /api/v1/sites /api/v1/sites/* /api/v1/schedules /api/v1/schedules/*
 }
@@ -51,16 +55,23 @@
 	method GET
 	path /api/v1/point/updates/data
 }
+# The first call of every page. With no login Caddy answers it and NF never sees it: the page then
+# hides Run, Tune and Save (static/nf.js viewerReadOnly). With a login it is NF's own answer.
+@platformInfo {
+	method GET HEAD
+	path /api/v1/platform/info
+}
 # The app listing carries options (a database URL can sit there). The tuning hook's
-# one POST both reads and saves. Anonymous callers get 403 and no login dialog;
+# one POST both reads and saves; fdd starts a run; history reads the database behind that URL.
+# Anonymous callers get 403 and no login dialog;
 # a presented credential is checked, and a wrong one is still a 401.
 @appList {
 	method GET HEAD
 	path /api/v1/apps
 }
-@tuningPost {
+@quietPost {
 	method POST
-	path /api/v1/apps/open-fdd/hooks/tuning
+	path /api/v1/apps/open-fdd/hooks/tuning /api/v1/apps/open-fdd/hooks/fdd /api/v1/apps/open-fdd/hooks/history
 }
 
 # Access log: one JSON line per request, rolled by size, secrets redacted.
@@ -108,9 +119,15 @@ header {
 	X-Frame-Options "SAMEORIGIN"
 	Referrer-Policy "strict-origin-when-cross-origin"
 	Permissions-Policy "camera=(), microphone=(), geolocation=(), usb=(), payment=()"
-	Content-Security-Policy "frame-ancestors 'self'"
 	-Server
 }
+# The app's own pages also take scripts from this address only. (On a direct NF address the page allows the https
+# script of the Normal Online login too, which this front door does not use.)
+@appPages path /api/v1/apps/static/*
+@otherPages not path /api/v1/apps/static/*
+header @appPages Content-Security-Policy "script-src 'self'; frame-ancestors 'self'"
+header @otherPages Content-Security-Policy "frame-ancestors 'self'"
+
 
 # Compress everything except the live stream (it must flush chunk by chunk).
 @compress not path /api/v1/point/updates/data
@@ -145,6 +162,22 @@ handle @readPost {
 handle @hookRuns {
 	reverse_proxy {$NF_UPSTREAM}
 }
+handle @platformInfo {
+	route {
+		@infoCred header Authorization *
+		handle @infoCred {
+			basic_auth {
+				import auth.caddy
+			}
+			reverse_proxy {$NF_UPSTREAM}
+		}
+		handle {
+			header Content-Type application/json
+			header Cache-Control no-store
+			respond `{"openfddReadOnly":true}` 200
+		}
+	}
+}
 # Optional login: no header means 403 and no WWW-Authenticate (the dashboard's fetch fails
 # and the browser stays quiet). A Basic credential is checked before the request is proxied.
 handle @appList {
@@ -161,10 +194,10 @@ handle @appList {
 		}
 	}
 }
-handle @tuningPost {
+handle @quietPost {
 	route {
-		@tuningCred header Authorization *
-		handle @tuningCred {
+		@quietCred header Authorization *
+		handle @quietCred {
 			basic_auth {
 				import auth.caddy
 			}

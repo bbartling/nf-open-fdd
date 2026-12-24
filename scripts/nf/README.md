@@ -2,10 +2,7 @@
 
 | Script | What |
 |---|---|
-| `build_rule_catalog.py` | `sql/fdd` registry + role map + the `roles/openfdd-roles.json` bindings + `sql/fdd/equipment_kinds.json` → `sql/fdd/generated/fdd-catalog.json`, copied to `nf-app/static/` (`--check` in CI) |
-| `build_sql_pack.py` | Render the SQL rules (SI) → `sql/fdd/generated/pack-postgres.json`, copied to `nf-app/rules/` (`--check` in CI) |
-| `gen_rule_docs.py` | Catalog → `docs/rules/index.md` (`--check` in the docs build). `gen_cookbook.py` writes the cookbooks and parity page; both read units from `docs_units.py` |
-| `measure_engines.mjs` | Memory/time of the FDD engines: `node scripts/nf/measure_engines.mjs sqlite 1 7` |
+| `measure_engines.mjs` | Memory/time of the FDD engines: `node scripts/nf/measure_engines.mjs duckdb 1 7` |
 | `hooks/nf_app_sync.py` | Deploy an app manifest to an NF console: `status`, `push`, `run`, `diff`, `pull` |
 | `tools/` | Read-only, tag-driven checks of a live NF: `nf_portal_sensors.py` (LAN vs portal), `nf_sensor_history.py`, `nf_bacnet_validate.py` (bacpypes3, run on a PC); see [`tools/README.md`](tools/README.md) |
 

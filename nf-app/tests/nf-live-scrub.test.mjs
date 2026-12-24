@@ -56,3 +56,14 @@ test("only reads are repeated on a live instance, and an unknown point stays unk
   for (const { id, request } of known) assert.ok(request.method === "GET" || request.path === "/api/v1/point/query", id);
   assert.ok(!known.find((r) => r.id === "point_data__unknown_uuid").request.path.includes("<sim-point-uuid>"));
 });
+
+test("a header or content type is kept only when every word of it is standard", () => {
+  const made = (cacheControl, contentType) => recording({ id: "x", request: {} },
+    { status: 200, contentType, headers: new Headers({ "cache-control": cacheControl }), text: "", body: "" }).response;
+  for (const ok of ["no-store", "public, max-age=3600", "private,no-cache"]) assert.equal(made(ok, "text/plain").headers["cache-control"], ok);
+  for (const odd of ["example-host-01", "no-store, example-host-01", "max-age=example"]) {
+    assert.match(made(odd, "text/plain").headers["cache-control"], /^cache-control-[0-9a-f]{8}$/, odd);
+  }
+  assert.equal(made("no-store", "application/json").contentType, "application/json");
+  assert.match(made("no-store", "application/x-example-host-01").contentType, /^content-type-[0-9a-f]{8}$/);
+});

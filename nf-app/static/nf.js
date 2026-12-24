@@ -18,6 +18,13 @@ function loadScript(src, attrs = {}) {
 // Through Normal Online the console signs every API call with a short-lived
 // Clerk JWT (template "ConsoleJWT"); cookies alone get a 401. platform/info
 // is open and says which identity provider this NF uses, so do the same.
+/**
+ * True when the front door (deploy/nf-caddy) says this viewer has no login: it answers platform/info itself with
+ * {"openfddReadOnly": true}. The page then hides what needs a login and never sends a request that would be refused.
+ * Display only: the front door is what refuses. Always false on a direct NF address.
+ */
+let viewerReadOnly = false;
+
 /** One in-flight sign-in. The header probe and main() share it, so the probe is not a 401. */
 let authReady = null;
 function whenAuthReady() {
@@ -31,6 +38,8 @@ async function initAuth() {
   const r = await fetch("/api/v1/platform/info", { credentials: "same-origin" });
   if (!r.ok) throw new Error(`/api/v1/platform/info → HTTP ${r.status} (sign in to the portal first)`);
   const info = await r.json();
+  viewerReadOnly = info.openfddReadOnly === true;
+  document.documentElement?.classList?.toggle("read-only-view", viewerReadOnly);
   if (info.provider !== "IAM_NF_CLERK" || !info.clientid) return info;
   const pk = info.clientid;
   const fapi = atob(pk.split("_")[2]).replace(/\$$/, "");

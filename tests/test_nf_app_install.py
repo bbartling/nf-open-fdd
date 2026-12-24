@@ -764,7 +764,7 @@ PROBE_BODY = {"/hooks/schema.js": "// schema probe\n", "/hooks/lib/engine-build.
               "/hooks/lib/history-dedup.js": "// history dedup\n", "/hooks/lib/settings.js": "// settings\n",
               "/hooks/lib/timescale.js": "const SCHEMA_VERSION = 3;\n",
               "/static/engine-build.json": '{"id":"timescale","label":"Timescale build","library":"pg","libraryVersion":"8.23.1"}\n',
-              "/static/units.js": "// units\n"}
+              "/static/units.js": "// units\n", "/static/occupancy.js": "// occupancy\n", "/static/zone-band.js": "// band\n"}
 OK3 = {"ok": True, "installed": 3, "required": 3}
 
 

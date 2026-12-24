@@ -38,6 +38,12 @@
     settleEngine = (id) => { if (!done) { done = true; ok(id === "duckdb" || id === "timescale" ? id : ""); } };
   });
   if (typeof globalThis !== "undefined") globalThis.ofddEngineReady = engineReady;
+  // The schema hook's `settings` (time zone, weather switch, occupancy calendars: display settings, never a connection).
+  // A viewer with no login cannot read the app list that holds them. null when the hook gave none.
+  let settleSettings = (/** @type {any} */ v) => { void v; };
+  if (typeof globalThis !== "undefined") {
+    /** @type {any} */ (globalThis).ofddPublicSettings = new Promise((ok) => { settleSettings = ok; });
+  }
   function showEngineError(text) {
     const err = document.getElementById("err");
     if (!document.getElementById("engineBuild") || !text || !err) return;
@@ -53,7 +59,7 @@
     if (id === "duckdb" || id === "timescale") badge.dataset.ofddEngine = id;
   }
   function payloadFrom(blob) {
-    const out = { id: "", label: "", error: "" };
+    const out = { id: "", label: "", error: "", settings: /** @type {any} */ (null) };
     const take = (b) => {
       if (!b) return;
       if (typeof b === "string") {
@@ -64,12 +70,13 @@
       if (b.engine === "duckdb" || b.engine === "timescale") out.id = b.engine;
       if (b.engine_label) out.label = String(b.engine_label);
       if (b.engine_error) out.error = String(b.engine_error);
+      if (b.settings && typeof b.settings === "object") out.settings = b.settings;
     };
     take(blob);
     return out;
   }
   function payloadFromRun(run) {
-    const found = { id: "", label: "", error: "" };
+    const found = { id: "", label: "", error: "", settings: /** @type {any} */ (null) };
     const blobs = [];
     const results = (run && run.results) || {};
     for (const g of Object.values(results)) {
@@ -82,14 +89,20 @@
       if (one.id) found.id = one.id;
       if (one.label) found.label = one.label;
       if (one.error) found.error = one.error;
+      if (one.settings) found.settings = one.settings;
     }
     return found;
   }
   async function engineHealth() {
-    try { await probeEngine(); } finally { settleEngine(""); }   // no answer: unknown (never blocks a caller)
+    try { await probeEngine(); } finally { settleEngine(""); settleSettings(null); }   // no answer: unknown (never blocks a caller)
   }
   async function probeEngine() {
-    if (!document.getElementById("engineBuild") || typeof api !== "function") return;
+    if (typeof api !== "function") return;
+    if (!document.getElementById("engineBuild")) {     // chart.html has no badge, but a read-only viewer needs the settings
+      if (typeof loadSiteTimeZoneSources !== "function" || typeof whenAuthReady !== "function") return;
+      try { await whenAuthReady(); } catch { return; }
+      if (!viewerReadOnly) return;
+    }
     const app = (location.pathname.match(/\/apps\/static\/([^/]+)/) || [])[1] || "open-fdd";
     try {
       if (typeof whenAuthReady === "function") await whenAuthReady();
@@ -108,6 +121,7 @@
         const got = hit && payloadFromRun(hit);
         if (got && (got.id || got.label)) applyBackendLabel(got.id, got.label);
         if (got && got.id) settleEngine(got.id);
+        if (got && got.settings) settleSettings(got.settings);
         if (got && got.error) { showEngineError(got.error); return; }
         const state = String((hit && (hit.state || hit.status)) || "");
         if (hit && /SUCCESS|FAIL|ERROR|CANCEL/.test(state)) return;

@@ -48,10 +48,14 @@ function equipKinds(equipRec, catalog) {
 
 const isWebRole = (role, def) => role.startsWith("web_") || role.startsWith("weather_service_") || !!(def && def.binding_scope === "weather");
 
-/** True when tags carry every marker of the role, or every marker of one alt_markers set. */
-/** @param {string[]} tags @param {any} def @returns {boolean} */
-function markerSetsMatch(tags, def) {
-  return [def.markers || [], ...(def.alt_markers || [])].some((set) => set.length > 0 && set.every((/** @type {string} */ m) => tags.includes(m)));
+/**
+ * 2 when tags carry every marker of the role, 1 for every marker of one alt_markers set, else 0. The role's own markers
+ * win: `heat valve cmd` (alternative) may be a radiant valve next to the box's real `reheat cmd`.
+ */
+/** @param {string[]} tags @param {any} def @returns {number} */
+function markerSetScore(tags, def) {
+  const full = (/** @type {string[]} */ set) => set.length > 0 && set.every((m) => tags.includes(m));
+  return full(def.markers || []) ? 2 : (def.alt_markers || []).some(full) ? 1 : 0;
 }
 
 /**
@@ -65,8 +69,8 @@ function roleScore(p, role, def, equipMarkers = null) {
   if (!roleFitsEquip(def, equipMarkers)) return 0;
   const tags = p.tags || [];
   if ((def.forbid || []).some((m) => tags.includes(m))) return 0;
-  if (p.cls && def.classes.includes(p.cls)) return 2;
-  return markerSetsMatch(tags, def) ? 1 : 0;
+  if (p.cls && def.classes.includes(p.cls)) return 3;
+  return markerSetScore(tags, def);
 }
 
 const fillsRole = (p, role, def) => roleScore(p, role, def) > 0;
@@ -83,7 +87,7 @@ const FDD_EXTRA_ROLES = {
 };
 
 /**
- * Points (from `pool`) that fill each role, best match first (class before markers). `equipRec` = the equip the roles
+ * Points (from `pool`) that fill each role, best match first (class, then the role's markers, then alternative markers). `equipRec` = the equip the roles
  * are bound for: its markers gate each role's catalog equip_markers / equip_forbid (#31).
  */
 function bindRoles(roles, pool, catalog, equipRec = null) {

@@ -152,3 +152,20 @@ test("Timescale build never reads the app options", async () => {
   assert.equal(env.calls.hook, 1);
   assert.deepEqual(env.calls.api, []);
 });
+test("a viewer with no login sees the calendar and can change nothing; no app list, no tuning hook", async () => {
+  for (const [settings, want] of [
+    [{ timescale: false, schedule: "" }, /no calendar is saved/],
+    [{ timescale: true, calendars: { acme: { timezone: "America/Chicago", days: { mon: { occupied: true, start: "06:00", end: "10:00" } } } } }, /^Read-only view$/],
+  ]) {
+    const { host, ctx, calls } = setup({ engine: settings.timescale ? "timescale" : "duckdb" });
+    ctx.viewerReadOnly = true;
+    ctx.ofddPublicSettings = Promise.resolve(settings);
+    await ctx.ofddOccupancyEditor.render({ site: "acme", timezone: "America/Chicago", onChange: () => {} });
+    assert.deepEqual(calls, { api: [], hook: 0 });
+    const nodes = walk(host), byId = (id) => nodes.find((n) => n.id === id);
+    assert.match(byId("occStatus").textContent, want);
+    for (const id of ["occSave", "occDefault", "zbSave", "zbDefault"]) assert.equal(byId(id).hidden, true, id);
+    for (const id of ["occTimezone", "zbLo", "zbHi"]) assert.equal(byId(id).disabled, true, id);
+    assert.equal(!!ctx.ofddOccCalendars.acme, !!settings.calendars, "a saved calendar still drives the charts");
+  }
+});

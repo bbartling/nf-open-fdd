@@ -58,7 +58,7 @@ const PER_POINT = ["latestValue", "hpldata", "nextPageToken"];
 export function differences(answer, { response }) {
   const out = [];
   if (answer.status !== response.status) out.push(`status ${answer.status}, recorded ${response.status}`);
-  if (answer.contentType !== response.contentType) out.push(`content type ${answer.contentType || "none"}, recorded ${response.contentType || "none"}`);
+  if (answer.contentType !== response.contentType) out.push(`content type ${knownType(answer.contentType) || "none"}, recorded ${response.contentType || "none"}`);
   if (out.length || response.contentType !== "application/json") return out;
   // compared scrubbed, so a problem names a known key or a token, never a live name
   return shapeProblems(scrub(answer.body, "", Infinity), response.body, { optional: PER_POINT }).slice(0, 10);
@@ -105,9 +105,13 @@ export function scrub(value, key = "", most = 5, free = false) {
 }
 
 const HEADERS = ["cache-control", "etag", "www-authenticate"];
+// kept as sent only when every part is a standard word; anything else (a host name looks just like one) becomes a token
+const CACHE_CONTROL = /^(?:(?:no-cache|no-store|no-transform|must-revalidate|proxy-revalidate|public|private|immutable|(?:s-maxage|max-age|stale-while-revalidate|stale-if-error)=\d+)(?:, ?|$))+$/;
+const CONTENT_TYPES = new Set(["", "application/json", "application/javascript", "text/javascript", "text/html", "text/css", "text/plain", "image/svg+xml", "image/png", "application/octet-stream", "application/grpc"]);
+const knownType = (type) => (CONTENT_TYPES.has(type) ? type : token("content-type", type));
 export function recording({ id, request }, answer) {
   const headers = Object.fromEntries(HEADERS.filter((name) => answer.headers.has(name))
-    .map((name) => [name, name === "cache-control" && /^[a-z0-9=, -]*$/.test(answer.headers.get(name)) ? answer.headers.get(name) : token(name, answer.headers.get(name))]));
+    .map((name) => [name, name === "cache-control" && CACHE_CONTROL.test(answer.headers.get(name)) ? answer.headers.get(name) : token(name, answer.headers.get(name))]));
   const body = answer.contentType === "application/json" ? scrub(answer.body) : answer.contentType === "text/html" ? "<html>" : answer.text ? token("text", answer.text) : "";
-  return { id, request, response: { status: answer.status, contentType: answer.contentType, headers, body } };
+  return { id, request, response: { status: answer.status, contentType: knownType(answer.contentType), headers, body } };
 }

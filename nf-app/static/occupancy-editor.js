@@ -25,15 +25,21 @@
     try { const b = document.getElementById("engineBuild"); return (b && b.dataset && b.dataset.ofddEngine) || ""; } catch (e) { return ""; }
   };
   const optValue = (o) => (o && o.value && typeof o.value === "object" ? Object.values(o.value)[0] : o && o.value);
-  /** The app's options from GET /api/v1/apps (read only): { timescale: bool, schedule: string } */
+  const readOnlyView = () => typeof viewerReadOnly !== "undefined" && viewerReadOnly;
+  /** The app's options (read only): { timescale, schedule, calendars }. A viewer with no login gets them from the schema hook. */
   async function readAppOptions() {
+    if (readOnlyView()) {
+      const s = await root.ofddPublicSettings;
+      if (!s) throw new Error("the calendar is not available without a login");
+      return { timescale: !!s.timescale, schedule: String(s.schedule || ""), calendars: s.calendars || {} };
+    }
     const appId = ((typeof location === "undefined" ? "" : String(location.pathname || "")).match(/\/apps\/static\/([^/]+)\//) || [])[1];
     if (typeof root.api !== "function" || !appId) throw new Error("app options unavailable");
     const list = (await root.api("/api/v1/apps")).applications || [];
     const app = list.find((a) => a.id === appId);
     if (!app) throw new Error("app options unavailable");
     const get = (n) => { const v = optValue((app.options || []).find((o) => o && o.name === n)); return v == null ? "" : String(v).trim(); };
-    return { timescale: get("timescale") !== "", schedule: get("schedule") };
+    return { timescale: get("timescale") !== "", schedule: get("schedule"), calendars: {} };
   }
   async function render({ site, timezone, onChange }) {
     const host = document.getElementById("overviewOccupancy");
@@ -45,7 +51,7 @@
       host.textContent = "Loading occupancy calendar…";
       try {
         // DuckDB build, no Timescale option: the calendar is the app option `schedule` (the tuning hook needs Timescale)
-        const opts = engineId() === "duckdb" ? await readAppOptions() : null;
+        const opts = readOnlyView() || engineId() === "duckdb" ? await readAppOptions() : null;
         if (opts && !opts.timescale) {
           let calendar = O().defaultCalendar(timezone), optionError = "";
           if (opts.schedule) {
@@ -55,6 +61,13 @@
           if (gen !== generation || states.has(site)) return;
           states.set(site, { calendar, saved: stored ? JSON.stringify(calendar) : "", revision: 0, error: "", saveError: "", busy: false, stored, view: null, option: true, optionError });
           if (stored) root.ofddOccCalendars[site] = calendar;
+          else delete root.ofddOccCalendars[site];
+        } else if (readOnlyView()) {
+          const saved = opts.calendars[site];
+          const calendar = saved ? O().normalizeCalendar(saved, { tz: timezone }) : O().defaultCalendar(timezone);
+          if (gen !== generation || states.has(site)) return;
+          states.set(site, { calendar, saved: saved ? JSON.stringify(calendar) : "", revision: 0, error: "", saveError: "", busy: false, stored: !!saved, view: null });
+          if (saved) root.ofddOccCalendars[site] = calendar;
           else delete root.ofddOccCalendars[site];
         } else {
           const answer = await root.ofddTuning.callHook({ action: "get", site, scope: "site", rule_id: O().RULE_ID });
@@ -79,7 +92,7 @@
       }
     }
     if (gen !== generation) return;
-    const st = states.get(site);
+    const st = states.get(site), viewOnly = readOnlyView();
     const details = node("details", null, { className: "occ-editor" });
     const sum = node("summary", "Weekly occupancy calendar");
     const hours = node("strong", "", { id: "occHours" });
@@ -171,7 +184,7 @@
     const gridApi = SG() && SGUI() ? SGUI().mountScheduleGrid(gridHost, {
       getCalendar: () => ({ ...st.calendar, timezone: zone.value }),
       onChange: applyCalendar,
-      disabled: () => st.busy,
+      disabled: () => st.busy || viewOnly,
     }) : null;
     st.gridApi = gridApi;
     const drawState = () => {
@@ -196,6 +209,12 @@
       zbStatus.textContent = status.textContent;
       reset.disabled = st.busy;
       zone.disabled = st.busy;
+      if (viewOnly) {                  // no login: show the calendar and the range, nothing to edit or save
+        status.textContent = st.optionError || (st.stored ? "Read-only view" : `Read-only view: no calendar is saved, so the site's NF schedule, else the default (${defHours} h/week), applies`);
+        zbStatus.textContent = "";
+        for (const b of [save, reset, zbSave, zbDefault, optionJson]) b.hidden = true;
+        for (const i of [zone, zbLo, zbHi]) i.disabled = true;
+      }
     };
     zone.addEventListener("input", updateZone);
     reset.addEventListener("click", () => {

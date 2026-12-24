@@ -424,13 +424,13 @@ function renderPoints() {
     const ref = weather ? `${WEATHER_LABEL}${p.weatherStationRef ? ` · station @${p.weatherStationRef}` : ""}`
       : p.equipRef ? `equip @${p.equipRef}` : "–";
     const binding = [p.objectId && `${p.objectId}${p.deviceRef ? ` · ${p.deviceRef}` : ""}`, p.bacnet && `serves BACnet ${p.bacnet}`]
-      .filter(Boolean).join("<br>") || "–";
+      .filter(Boolean).map(esc).join("<br>") || "–";
     const ts = p.latest?.ts ? new Date(parseTs(p.latest.ts)).toLocaleTimeString() : "–";
     const g = has(p, "point") ? pointGroup(p) : "\u0000untagged";
     const head = g !== group
       ? `<tr class="grouprow"><td colspan="6">${esc(!has(p, "point") ? "Untagged objects" : weather ? WEATHER_LABEL : names[p.equipRef] || p.equipRef || "Site")}</td></tr>` : "";
     group = g;
-    return `${head}<tr class="pick ${selectedPoints.includes(p.uuid) ? "sel" : ""}" data-uuid="${p.uuid}">
+    return `${head}<tr class="pick ${selectedPoints.includes(p.uuid) ? "sel" : ""}" data-uuid="${esc(p.uuid)}">
       <td>${esc(p.dis)}<div class="sub">${esc(p.cls || p.name)}</div></td>
       <td><div class="tags">${tags || `<span class="sub">untagged</span>`}</div></td>
       <td class="num">${esc(fmtPoint(p))}</td>
@@ -803,6 +803,7 @@ function loadTabScripts(tab) {
 }
 
 function renderTab(name) {
+  if (!model) return;   // a tab clicked before the model is loaded: main() draws the active tab when it is
   const errs = (e) => setLive(false, e.message);
   if (name === "overview") {
     refreshOverviewSparks();
