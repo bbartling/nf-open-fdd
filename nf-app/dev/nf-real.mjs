@@ -161,13 +161,14 @@ export function finishRun(run, finalState, events, now = Date.now()) {
   g.events = evts.concat(g.events || []);
   return run;
 }
-/** Hook ids an installed Open-FDD app really has (from the manifests). Invoking any other id is a 404. */
+/** Hook ids an installed Open-FDD app may have: the manifest's, and the retired ones a box keeps until it upgrades (the recordings
+ *  come from such a box). Invoking any other id is a 404. */
 export function manifestHookIds(root) {
   const ids = new Set();
   for (const rel of ["nf-app/app.json"]) {
     try {
       const m = JSON.parse(fs.readFileSync(path.join(root, rel), "utf8"));
-      for (const h of m.hooks || []) ids.add(typeof h === "string" ? h : h.id);
+      for (const h of [...(m.hooks || []), ...(m.retiredHooks || [])]) ids.add(typeof h === "string" ? h : h.id);
     } catch { /* manifest absent: nothing to add */ }
   }
   return ids;

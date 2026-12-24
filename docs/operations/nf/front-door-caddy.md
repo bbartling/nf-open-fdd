@@ -50,7 +50,7 @@ folder.
 
 A page that needs another read-only endpoint: add its path to `@readGet` (GET) or `@readPost` (POST that only
 reads) in `routes.caddy`, restart Caddy (`docker compose restart caddy`; the admin API is off so there is no live
-reload). **Never open a write method.** A write hook (`fdd`, `history`, `weather`, `tuning`, `sparql`) stays in the
+reload). **Never open a write method.** A write hook (`fdd`, `history`, `weather`, `tuning`) stays in the
 final basic-auth block. Everything not listed falls through to basic auth. Do not answer those paths with 200 just
 to silence a browser login dialog: a 401 on a sub-resource is what pops it, and the fix is to stop challenging the
 read the page actually needs, not to open the console.

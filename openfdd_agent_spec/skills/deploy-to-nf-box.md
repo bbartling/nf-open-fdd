@@ -10,7 +10,7 @@ Need NF 3.10 or newer and a console login. Keep the env file outside git (`NF_CO
 2. Choose the backend. There is one app (`nf-app/app.json`, id `open-fdd`). **1 GB boxes (Raspberry Pi 3) run it on the DuckDB backend only, with the optional app options `duckdbMemoryLimit` `96MB` and `duckdbThreads` `1`; there are no caps by default.** It runs
    server-side Node DuckDB (`@duckdb/node-api` `2.0.1-r.1`, Parquet on disk) or Timescale. `auto` uses Timescale only
    when the `timescale` option is set, otherwise DuckDB. If `@duckdb/node-api` cannot load, the run fails.
-   `duckdb>=2.0.1` is the Python parity pin only. Both backends answer SPARQL with the `oxigraph` npm package.
+   `duckdb>=2.0.1` is the Python parity pin only.
 3. `python3 scripts/nf/hooks/nf_app_sync.py --env <env file> diff nf-app/app.json` then
    `... push nf-app/app.json` (`--skip-hooks` for UI only, `--hook fdd` for one hook; `run ... --hook fdd` runs it now).
    Alternative: NF MCP `manage_app` (create, `write_file`, `restart`) and `deploy_hook`; run a hook with its uuid.

@@ -70,12 +70,8 @@ test("the Overview auto-pick and the FDD binding agree: a Haystack 4 hot-water p
   assert.ok(Array.from(ctx.equipKinds(e, catalog)).includes("boiler"));
 });
 
-test("RDF export writes plant and the Haystack 4 plant conjuncts under phIoT, not local", () => {
+test("plant and the Haystack 4 plant conjuncts are not reported as the site's own tags", () => {
   const ctx = load("paging.js", "nf.js", "model.js");
-  const e = equip("HWP", "equip,hot,water,heat,plant,hot-water-plant");
-  const { turtle, nonStandard } = ctx.modelToTurtle({ sites: [], equips: [e], devices: [], points: [] }, "urn:test:");
-  assert.deepEqual([...nonStandard], []);
-  assert.match(turtle, /phIoT:plant\b/);
-  assert.match(turtle, /phIoT:hot-water-plant\b/);
-  assert.doesNotMatch(turtle, /local:(plant|hot-water-plant)\b/);
+  const e = equip("P", "equip,plant,hot-water-plant,ourTag");
+  assert.deepEqual([...ctx.siteOwnTags({ sites: [], equips: [e], devices: [], points: [] })], ["ourTag"]);
 });

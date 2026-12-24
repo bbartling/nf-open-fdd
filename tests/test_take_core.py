@@ -22,7 +22,7 @@ def core(tmp_path):
         pytest.skip("run python scripts/fetch_core.py")
     dest = tmp_path / "core"
     dest.mkdir()
-    for name in ("open_fdd/data", "open_fdd/nf", "sql", "roles", "examples/sparql_data", "tests/fixtures"):
+    for name in ("open_fdd/data", "open_fdd/nf", "sql", "roles", "tests/fixtures"):
         shutil.copytree(source / name, dest / name)
     shutil.copy(source / "VERSION", dest / "VERSION")
     return dest

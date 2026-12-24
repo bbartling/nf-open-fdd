@@ -30,7 +30,7 @@ Both backends show every tab.
 | Fault detection | Fault / pass / skipped / insufficient chips, one open rule (SI thresholds, inputs, tune drawer), and a More section (fault heat map, fault charts, rule-input table). | Open rule: time-series lines, red shade for a confirmed fault, grey shade for equipment off, 0/1 fault lane. Heat map of fault hours. |
 | Backend server | Local BACnet objects, present value versus the Haystack point, property cards. | None. |
 | Export | One CSV of one equipment's I/O and fault columns. | None. See [Charts and export](charts.html#export). |
-| Model/RDF | Haystack tree, model checks, Turtle and model JSON download, and a SPARQL panel (SELECT, ASK, CONSTRUCT, DESCRIBE). Fault and timeline points stay in the Turtle and out of the tree. The panel posts the query to the `sparql` hook; Oxigraph runs in the NF Node process. | The tree is an ECharts graph. |
+| Model | Haystack tree, model checks (markers Haystack does not define, points without a class or unit, refs that point at nothing) and model JSON download. Fault and timeline points stay out of the tree. | The tree is an ECharts graph. |
 
 ## Chart catalog
 

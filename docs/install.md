@@ -194,7 +194,7 @@ After install, verify the following.
 
 - `doctor` reports a clean install and the expected engine/schema state.
 - The dashboard and charts load. FDD reports current results.
-- RDF export has no dangling references.
+- Model checks list no reference that points at nothing.
 - The weather hook has coordinates from its app option or modeled site.
 - If using the BACnet server, validate point mappings before enabling its output. See the
   [BACnet validation guide](https://github.com/bbartling/open-fdd/blob/master/docs/operations/nf/bacnet-validate.md).
@@ -263,7 +263,7 @@ Between steps 2 and 5 both apps run and write the same weather labels, so finish
 
 ## Hooks
 
-The app schedules `fdd` hourly and `weather` every 20 minutes. The other hooks (`sparql`, `rdf`, `analytics`, ...) run on request; the Timescale-only ones are `tuning`, `history` and `schema`. Hook runs and results appear in NF. The app writes its own result points and weather variables. It does not
+The app schedules `fdd` hourly and `weather` every 20 minutes. The other hooks (`analytics`, ...) run on request; the Timescale-only ones are `tuning`, `history` and `schema`. Hook runs and results appear in NF. The app writes its own result points and weather variables. It does not
 write to HVAC controllers or other field devices.
 
 ## Further help

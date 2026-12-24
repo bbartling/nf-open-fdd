@@ -66,20 +66,6 @@ test("the catalog marks every rule gated or exempt, and every exempt rule says w
   }
 });
 
-test("the Turtle export carries the refs and feeds the resolution follows", () => {
-  const ttl = vm.runInContext(`(() => {
-    const of = (t) => records.filter((x) => x.pointType === t);
-    const model = { sites: of("SITE"), equips: of("EQUIPMENT"), devices: [], points: of("POINT").map(toPoint) };
-    return modelToTurtle(model, "urn:test:", { nfBase: "" }).turtle;
-  })()`, ctx);
-  assert.match(ttl, /phIoT:airRef local:/);
-  assert.match(ttl, /phIoT:chilledWaterRef local:/);
-  assert.match(ttl, /phIoT:hotWaterRef local:/);
-  assert.match(ttl, /brick:isFedBy local:/);
-  assert.match(ttl, /brick:feeds local:/);
-  assert.match(ttl, /@prefix brick: </);
-});
-
 test("ambiguous feeder names bind nothing rather than picking the first equipment", () => {
   const result = vm.runInContext(`(() => {
     const e = { uuid: 'v', name: 'V', attrs: { id: 'V', siteRef: 's1', airRef: 'shared' } };
@@ -90,48 +76,20 @@ test("ambiguous feeder names bind nothing rather than picking the first equipmen
   assert.equal(result, 0);
 });
 
-test("a Turtle ref written as the feeder's display name points at the feeder's subject", () => {
-  const ttl = vm.runInContext(`(() => {
-    const site = { uuid: "s", name: "Site", pointType: "SITE", attrs: { id: "s1" } };
-    const ahu = { uuid: "a", name: "Main AHU", pointType: "EQUIPMENT", attrs: { id: "AHU-1", siteRef: "s1" } };
-    const vav = { uuid: "v", name: "VAV", pointType: "EQUIPMENT", attrs: { id: "VAV-1", siteRef: "s1", airRef: "Main AHU" } };
-    return modelToTurtle({ sites: [site], equips: [ahu, vav], devices: [], points: [] }, "urn:test:", { nfBase: "" }).turtle;
+test("a ref may be the feeder's display name or dis, at the referrer's own site", () => {
+  const feeders = vm.runInContext(`(() => {
+    const e = (uuid, name, attrs) => ({ uuid, name, pointType: "EQUIPMENT", attrs: { siteRef: "s1", ...attrs } });
+    const uuids = (airRef, ...equips) => {
+      const vav = e("v", "VAV", { id: "VAV-1", airRef });
+      return runProofFeeders(vav, { equips: [...equips, vav] }, catalog).map((x) => x.rec.uuid).join();
+    };
+    return [uuids("Main AHU", e("a", "Main AHU", { id: "AHU-1" })), uuids("Main Floor AHU", e("u1", "u1", { dis: "Main Floor AHU" })),
+      uuids("Main AHU", e("u1", "u1", { dis: "Main AHU" }), e("u2", "Main AHU", { id: "Main AHU", siteRef: "s2" }))].join(" ");
   })()`, ctx);
-  assert.match(ttl, /phIoT:airRef local:a \./, ttl);
+  assert.equal(feeders, "a u1 u1");
 });
 
-test("a Turtle ref written as the feeder's dis points at the feeder's subject", () => {
-  const ttl = vm.runInContext(`(() => {
-    const site = { uuid: "s", name: "Site", pointType: "SITE", attrs: { id: "s1" } };
-    const ahu = { uuid: "u1", name: "u1", pointType: "EQUIPMENT", attrs: { siteRef: "s1", dis: "Main Floor AHU" } };
-    const vav = { uuid: "v", name: "VAV", pointType: "EQUIPMENT", attrs: { id: "VAV-1", siteRef: "s1", airRef: "Main Floor AHU" } };
-    return modelToTurtle({ sites: [site], equips: [ahu, vav], devices: [], points: [] }, "urn:test:", { nfBase: "" }).turtle;
-  })()`, ctx);
-  assert.doesNotMatch(ttl, /Main_Floor_AHU/, ttl);
-  assert.match(ttl, /phIoT:airRef local:u1 \./, ttl);
-});
-
-test("a display-name ref is scoped to the referrer's site before an id at another site can win", () => {
-  const ttl = vm.runInContext(`(() => {
-    const s1 = { uuid: "s", name: "Site", pointType: "SITE", attrs: { id: "s1" } };
-    const s2 = { uuid: "t", name: "Other", pointType: "SITE", attrs: { id: "s2" } };
-    const ahu = { uuid: "u1", name: "u1", pointType: "EQUIPMENT", attrs: { siteRef: "s1", dis: "Main AHU" } };
-    const far = { uuid: "u2", name: "Main AHU", pointType: "EQUIPMENT", attrs: { id: "Main AHU", siteRef: "s2" } };
-    const vav = { uuid: "v", name: "VAV", pointType: "EQUIPMENT", attrs: { id: "VAV-1", siteRef: "s1", airRef: "Main AHU" } };
-    return modelToTurtle({ sites: [s1, s2], equips: [ahu, far, vav], devices: [], points: [] }, "urn:test:", { nfBase: "" }).turtle;
-  })()`, ctx);
-  assert.match(ttl, /phIoT:airRef local:u1 \./, ttl);
-});
-
-test("a ref matching one record's id and another's name at the same site binds nothing, as in the resolver", () => {
-  const ttl = vm.runInContext(`(() => {
-    const site = { uuid: "s", name: "Site", pointType: "SITE", attrs: { id: "s1" } };
-    const a = { uuid: "a", name: "A", pointType: "EQUIPMENT", attrs: { id: "X", siteRef: "s1" } };
-    const b = { uuid: "b", name: "B", pointType: "EQUIPMENT", attrs: { id: "B", siteRef: "s1", dis: "X" } };
-    const vav = { uuid: "v", name: "VAV", pointType: "EQUIPMENT", attrs: { id: "VAV-1", siteRef: "s1", airRef: "X" } };
-    return modelToTurtle({ sites: [site], equips: [a, b, vav], devices: [], points: [] }, "urn:test:", { nfBase: "" }).turtle;
-  })()`, ctx);
-  assert.doesNotMatch(ttl, /phIoT:airRef local:(a|b) \./, ttl);
+test("a ref matching one record's id and another's name at the same site binds nothing", () => {
   const nf = vm.runInContext(`(() => {
     const a = { uuid: "a", name: "A", pointType: "EQUIPMENT", attrs: { id: "X", siteRef: "s1" } };
     const b = { uuid: "b", name: "B", pointType: "EQUIPMENT", attrs: { id: "B", siteRef: "s1", dis: "X" } };
@@ -148,13 +106,11 @@ test("collision fixture: a ref matching one id and another's dis binds nothing, 
     const of = (t) => collision.filter((x) => x.pointType === t);
     const model = { sites: of("SITE"), equips: of("EQUIPMENT"), devices: [], points: of("POINT").map(toPoint) };
     const r = (id) => resolveRunProof(model.equips.find((e) => idOf(e) === id), model, catalog);
-    return { v1: r("VAV-1").found, v2: r("VAV-2").found, v2equip: r("VAV-2").equip,
-      ttl: modelToTurtle(model, "urn:test:", { nfBase: "" }).turtle };
+    return { v1: r("VAV-1").found, v2: r("VAV-2").found, v2equip: r("VAV-2").equip };
   })()`, ctx);
   assert.equal(got.v1, false);
   assert.equal(got.v2, true);   // control: the proof points are real
   assert.equal(got.v2equip, "B");
-  assert.doesNotMatch(got.ttl, /local:v1[^.]*phIoT:airRef local:c0000000/);
 });
 
 test("one AHU and VAVs with no airRef: FDD assumes that AHU, unless the option is off or the ref dangles", () => {

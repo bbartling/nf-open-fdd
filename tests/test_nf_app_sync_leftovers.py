@@ -266,3 +266,27 @@ def test_mock_nf_push_removes_the_dropped_file(tmp_path, monkeypatch):
             proc.wait(timeout=3)
         except subprocess.TimeoutExpired:
             proc.kill()
+
+
+def test_push_removes_a_retired_hook_and_then_its_file(tmp_path, capsys):
+    m, nf, clk = make_manifest(tmp_path), fake(), Clock()
+    (tmp_path / "old-hook.js").write_text("// old hook\n")
+    m["files"]["/hooks/old.js"] = "old-hook.js"
+    m["hooks"].append({**m["hooks"][0], "id": "old", "name": "old", "entryPoint": "/hooks/old.js"})
+    assert sync.cmd_push(nf, m, clock=clk, sleep=clk.sleep) == 0
+    del m["files"]["/hooks/old.js"]
+    m["hooks"].pop()
+    m["retiredHooks"] = ["old", "never-installed"]
+    n = len(nf.log)
+    assert sync.cmd_push(nf, m, clock=clk, sleep=clk.sleep, only_hooks=[m["hooks"][0]["id"]]) == 0
+    assert deletes(nf, n) == [], "a push of chosen hooks retires nothing"
+    n = len(nf.log)
+    assert sync.cmd_push(nf, m, clock=clk, sleep=clk.sleep) == 0
+    assert deletes(nf, n) == [f"/api/v1/apps/{APP}/hooks/old", f"/api/v1/apps/{APP}/files/hooks/old.js"]
+    assert "removed retired hook old" in capsys.readouterr().out
+
+
+def test_this_release_retires_the_rdf_hooks():
+    manifest = json.loads((Path(__file__).resolve().parents[1] / "nf-app/app.json").read_text(encoding="utf-8"))
+    assert manifest["retiredHooks"] == ["sparql", "sparql-data", "rdf"]
+    assert not {h["id"] for h in manifest["hooks"]} & set(manifest["retiredHooks"])

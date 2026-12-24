@@ -18,13 +18,13 @@ Normal Framework: the dashboard, the NF hooks, the install bundles and the deplo
 
 | Path | What |
 |---|---|
-| `nf-app/` | The NF app: `app.json`, `static/` UI, `hooks/` (`fdd`, `history`, `weather`, `analytics`, `sparql`, `rdf`, `tuning`), `rules/` (the pinned SQL pack), `dev/mock-nf.mjs`, tests |
+| `nf-app/` | The NF app: `app.json`, `static/` UI, `hooks/` (`fdd`, `history`, `weather`, `analytics`, `tuning`), `rules/` (the pinned SQL pack), `dev/mock-nf.mjs`, tests |
 | `shared/` | Browser code shared by the UI pages (`scripts/nf/sync_shared.py` copies it into `nf-app/static`) |
 | `open_fdd/nf/` | Pinned copy of core's Python NF client and CLI (`open-fdd-nf`), tested here against the hooks and the mock |
 | `openapi/`, `contract/` | UI API contract and its Node mock |
 | `scripts/nf/` | Install bundle (`build_app_dist.py`), deploy and sync (`hooks/nf_app_sync.py`), read-only NF checks (`tools/`) |
 | `deploy/nf-caddy/` | Optional Caddy front door |
-| `tools/bacnet-scan/`, `tools/rdf-check/` | Read-only BACnet site scanner (run it on a PC), Turtle export checker |
+| `tools/bacnet-scan/` | Read-only BACnet site scanner (run it on a PC) |
 | `docs/` | Install, upgrade, UI guide, NF runbooks (`docs/operations/nf/`) |
 
 ## Install

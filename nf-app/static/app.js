@@ -806,9 +806,11 @@ if (typeof globalThis !== "undefined") {
   globalThis.ofddTimescaleOldest = queryTimescaleOldest;
 }
 
+let exportOpened = 0;
 ofddTabs.export = async () => {
+  const opened = ++exportOpened;              // leaving and coming back while the script loads renders once
   await loadTabScripts("export");
-  if (activeTab === "export") ofddExport.render({ model, scope: { ...scope, equip: exportEquipId() }, timescaleHistory: queryTimescaleHistory });
+  if (activeTab === "export" && opened === exportOpened) ofddExport.render({ model, scope: { ...scope, equip: exportEquipId() }, timescaleHistory: queryTimescaleHistory });
 };
 for (const tab of ["fdd", "export"]) ofddEquipScoped.add(tab);     // these get an equip picker too (never an "all" choice)
 

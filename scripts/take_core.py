@@ -29,7 +29,6 @@ SAME = {
     "open_fdd/data/fdd-catalog.json": "nf-app/static/fdd-catalog.json",
     "open_fdd/data/core.sql": "nf-app/timescale/core.sql",
     "open_fdd/data/motor_roles.json": "nf-app/rules/analytics/motor_roles.json",
-    "sql/fdd/roles-223p.ttl": "nf-app/static/roles/roles-223p.ttl",
     "tests/fixtures/role-limit-overrides.json": "nf-app/tests/fixtures/role-limit-overrides.json",
     "tests/fixtures/role-limit-pack-v1.json": "nf-app/tests/fixtures/role-limit-pack-v1.json",
 }
@@ -39,11 +38,9 @@ TEST_DATA = (
     "tests/fixtures/run_proof_*.json",
     "tests/fixtures/plot_spec/**/*",
     "open_fdd/data/*.json",
-    "open_fdd/nf/*.py",
-    "examples/sparql_data/*.rq",
 )
 # Directories that hold nothing but copies: a file core no longer has is removed.
-OWNED = ("nf-app/rules/analytics", "nf-app/static/roles")
+OWNED = ("nf-app/rules/analytics", "nf-app/static/roles", "open_fdd/nf")
 PLOT_SOURCES = {
     "presets": "open_fdd/data/rcx_presets.json",
     "units": "open_fdd/data/units.json",
@@ -132,7 +129,7 @@ def _role_binding(vocab: dict) -> str:
         "vocabulary": vocab["vocabulary"],
         "version": vocab["version"],
         "source": "roles/openfdd-roles.json",
-        "note": "223P patterns are in roles-223p.ttl. This file is the Haystack overlay: NF class, markers, SI unit, required.",
+        "note": "223P patterns are in core (sql/fdd/roles-223p.ttl). This file is the Haystack overlay: NF class, markers, SI unit, required.",
         "equip_marker_implies": (vocab.get("haystack") or {}).get("equip_marker_implies") or {},
         "roles": roles,
     }
@@ -145,7 +142,6 @@ def _role_files(core: Path) -> dict[str, str]:
         # $schema is a relative file the app does not ship
         "openfdd-roles.json": "".join(line for line in source.splitlines(keepends=True) if '"$schema"' not in line),
         "role-binding.json": _role_binding(json.loads(source)),
-        "roles-223p.ttl": read(core / "sql/fdd/roles-223p.ttl"),
     }
     files["roles.sha256"] = "".join(f"{digest(text)}  {name}\n" for name, text in files.items())
     return {f"nf-app/static/roles/{name}": text for name, text in files.items()}
@@ -161,6 +157,8 @@ def build(core: Path) -> dict[str, str]:
     out["nf-app/static/motor-roles.js"] = _motor_roles_js(core)
     out["nf-app/static/plot-spec-data.js"] = _plot_spec_js(core)
     out.update(_role_files(core))
+    for path in sorted((core / "open_fdd/nf").glob("*.py")):
+        out[path.relative_to(core).as_posix()] = read(path)
     for pattern in TEST_DATA:
         for path in ROOT.glob(pattern):
             rel = path.relative_to(ROOT).as_posix()
@@ -173,7 +171,7 @@ def problems(core: Path) -> list[str]:
     """Copies that differ from what ``core`` gives, and leftovers core no longer has."""
     want = build(core)
     found = [f"{rel} differs from core" for rel, text in want.items() if not (ROOT / rel).is_file() or read(ROOT / rel) != text]
-    owned = {p.relative_to(ROOT).as_posix() for d in OWNED for p in (ROOT / d).rglob("*") if p.is_file()}
+    owned = {p.relative_to(ROOT).as_posix() for d in OWNED for p in (ROOT / d).rglob("*") if p.is_file() and "__pycache__" not in p.parts}
     return found + [f"{rel} is not in core any more" for rel in sorted(owned - set(want))]
 
 
@@ -186,7 +184,7 @@ def take(core: Path, version: str | None = None) -> dict:
         path.write_bytes(text.encode("utf-8"))
     for d in OWNED:
         for path in (ROOT / d).rglob("*"):
-            if path.is_file() and path.relative_to(ROOT).as_posix() not in want:
+            if path.is_file() and "__pycache__" not in path.parts and path.relative_to(ROOT).as_posix() not in want:
                 path.unlink()
     commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=core, capture_output=True, text=True, check=True).stdout.strip()
     pinned = json.loads(PIN.read_text(encoding="utf-8"))["core"]

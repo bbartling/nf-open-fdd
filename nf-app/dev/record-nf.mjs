@@ -1,6 +1,7 @@
 // Repeat the read-only recordings against a real NF and write scrubbed copies to compare with tests/fixtures/nf-real (#37).
 //   NF_LIVE_URL=http://<nf> NF_LIVE_OWNER=<user>:<password> node nf-app/dev/record-nf.mjs [out folder, default ./nf-recordings]
-// Reads only. Names, tags, texts, ids and coordinates are replaced; read a file before you commit it.
+// Reads only. Every name, tag, text, id and number the committed recordings do not already show is replaced; a field NF added since
+// shows as key-<token>. Read a file before you commit it.
 import fs from "node:fs";
 import path from "node:path";
 import { AUTH, LIVE, differences, readOnlyRecordings, recording, repeat, samplePoint } from "./nf-live.mjs";

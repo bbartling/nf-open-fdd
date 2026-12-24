@@ -2,7 +2,7 @@
  "id": "point_data__unknown_uuid",
  "request": {
   "method": "GET",
-  "path": "/api/v1/point/data?uuids=<sim-point-uuid>&count=3"
+  "path": "/api/v1/point/data?uuids=00000000-0000-0000-0000-000000000000&count=3"
  },
  "response": {
   "status": 200,

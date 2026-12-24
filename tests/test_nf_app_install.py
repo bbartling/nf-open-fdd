@@ -158,6 +158,9 @@ class FakeNF:
                             opt["value"] = val
                 self.patches.append((app_id, body))
                 return {}
+            if tail[:1] == ["hooks"] and len(tail) == 2 and method == "DELETE":
+                app["hooks"] = [h for h in app["hooks"] if h["id"] != tail[1]]
+                return {}
             if tail == ["hooks"] and method == "POST":
                 app["hooks"] = [h for h in app["hooks"] if h["id"] != body["id"]] + [body]
                 return {}
