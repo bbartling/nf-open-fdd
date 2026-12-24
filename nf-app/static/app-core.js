@@ -694,7 +694,7 @@ function renderModelChecks() {
   // fault / fdd / timeline markers belong to diagnostic points. They stay out of this check.
   const visualOdd = ownTags.filter((t) => t !== "fault" && t !== "fdd" && !/timeline/i.test(t));
   const checks = [
-    [visualOdd.length === 0, "tags outside the Haystack libs", visualOdd],
+    [visualOdd.length === 0, "tags neither Haystack nor a rule uses", visualOdd],
     [tagged.every((p) => p.cls || has(p, "weather") || has(p, "spare")), "tagged points without a class",
       tagged.filter((p) => !p.cls && !has(p, "weather") && !has(p, "spare")).map((p) => p.dis)],
     [tagged.every((p) => p.kind !== "Number" || p.units), "Number points without a unit",
@@ -721,7 +721,9 @@ function renderModelChecks() {
   ].join("");
 }
 
-function renderModel() {
+async function renderModel() {
+  const load = /** @type {any} */ (globalThis).loadCatalog;            // fdd.js; the check works without it
+  ownTags = siteOwnTags(model, load ? await load().catch(() => null) : null);
   // Legend dots are colored through the CSSOM (style attributes are blocked by the CSP).
   $("legend").replaceChildren(...Object.entries(TREE_COLORS).map(([k, c]) => {
     const item = document.createElement("span"), dot = document.createElement("i");
@@ -809,7 +811,7 @@ function renderTab(name) {
   }
   if (name === "charts") renderCharts().catch(errs);
   if (name === "bacnet") renderBacnet().catch((e) => ($("bacHint").textContent = `BACnet server: ${e.message}`));
-  if (name === "model") renderModel();
+  if (name === "model") renderModel().catch(errs);
   if (ofddTabs[name]) {                      // a tab registered by app.js
     try { const r = ofddTabs[name](); if (r && r.catch) r.catch(errs); } catch (e) { errs(e); }
   }

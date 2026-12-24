@@ -74,4 +74,6 @@ test("plant and the Haystack 4 plant conjuncts are not reported as the site's ow
   const ctx = load("paging.js", "nf.js", "model.js");
   const e = equip("P", "equip,plant,hot-water-plant,ourTag");
   assert.deepEqual([...ctx.siteOwnTags({ sites: [], equips: [e], devices: [], points: [] })], ["ourTag"]);
+  const pump = equip("PU", "equip,chilled,water,pump,ourTag");
+  assert.deepEqual([...ctx.siteOwnTags({ sites: [], equips: [pump], devices: [], points: [] }, catalog)], ["ourTag"], "a marker the rules use is known");
 });

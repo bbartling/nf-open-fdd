@@ -176,9 +176,21 @@ const HAYSTACK_MARKERS = new Set([
   "chilled-water-plant", "steam-plant",
 ]);
 
-/** The site's own tags: markers on equipment, devices and points that are not in HAYSTACK_MARKERS, sorted. */
-/** @param {OfddModel} model @returns {string[]} */
-function siteOwnTags(model) {
+/** Every marker the rule catalog binds or gates on. @param {any} catalog @returns {Set<string>} */
+function catalogMarkers(catalog) {
+  const out = new Set();
+  const add = (/** @type {string[]} */ list) => { for (const m of list || []) for (const part of [m, ...m.split("-")]) out.add(part); };
+  for (const def of Object.values((catalog && catalog.roles) || {})) {
+    for (const list of [def.markers, def.equip_markers, def.equip_forbid, def.forbid, ...(def.alt_markers || [])]) add(list);
+  }
+  for (const list of Object.values((catalog && catalog.equipment_kinds) || {})) add(list);
+  return out;
+}
+
+/** The site's own tags, sorted: markers on equipment, devices and points that neither Haystack nor a rule uses. */
+/** @param {OfddModel} model @param {any} [catalog] @returns {string[]} */
+function siteOwnTags(model, catalog) {
+  const used = catalogMarkers(catalog);
   const all = [...model.equips.flatMap(markersOf), ...model.devices.flatMap(markersOf), ...model.points.flatMap((p) => p.tags)];
-  return [...new Set(all.filter((t) => !HAYSTACK_MARKERS.has(t)))].sort();
+  return [...new Set(all.filter((t) => !HAYSTACK_MARKERS.has(t) && !used.has(t)))].sort();
 }
