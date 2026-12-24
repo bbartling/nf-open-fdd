@@ -35,7 +35,7 @@ def main(argv: list[str] | None = None) -> int:
             problems.append(f"missing {rel}")
         elif take_core.digest(take_core.read(path)) != want:
             problems.append(f"changed {rel}: edit it in bbartling/open-fdd and take the new core")
-    owned = {p.relative_to(ROOT).as_posix() for d in take_core.OWNED for p in (ROOT / d).rglob("*") if p.is_file()}
+    owned = {p.relative_to(ROOT).as_posix() for d in take_core.OWNED for p in (ROOT / d).rglob("*") if p.is_file() and "__pycache__" not in p.parts}
     problems += [f"unpinned file {rel} (run scripts/take_core.py)" for rel in sorted(owned - set(files))]
     if args.against is not None:
         head = subprocess.run(
