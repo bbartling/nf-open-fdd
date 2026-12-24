@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/box_plot_outliers.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/box_plot_outliers.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 -- Box-plot outliers beyond Tukey fences (same fan filter as box_plot_stats).
 WITH {{> box_plot_outliers_fan_ranked }},
 {{> box_plot_tukey_fences }},

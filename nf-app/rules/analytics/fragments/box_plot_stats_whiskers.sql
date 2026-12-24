@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/fragments/box_plot_stats_whiskers.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/fragments/box_plot_stats_whiskers.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 wh AS (
   SELECT f.equipment_id, f.role, f.point_key,
          MIN(CASE WHEN r.value >= f.lo_f THEN r.value END) AS whisker_lo,

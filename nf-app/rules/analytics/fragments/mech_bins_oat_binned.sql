@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/fragments/mech_bins_oat_binned.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/fragments/mech_bins_oat_binned.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 coverage AS (
   SELECT equipment_id, SUM(d_ms) AS valid_ms, MAX(t) - MIN(t) AS span_ms
   FROM dur

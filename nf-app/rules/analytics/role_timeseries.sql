@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/role_timeseries.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/role_timeseries.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 -- Newest role-bounded samples per point (capped total rows).
 -- Placeholders become checked literals at render; portable SQL over fdd.input_sample.
 -- Order is newest first, then point_key, then larger value (stable LIMIT cut).

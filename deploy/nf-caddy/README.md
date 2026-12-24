@@ -20,7 +20,7 @@ sit behind a login; plain HTTP for a trusted LAN, self-signed HTTPS for producti
 | `POST /api/v1/apps/open-fdd/hooks/{schema,analytics}` and `GET` of those hooks' `/runs` | open (those two hooks only; they do not write) |
 | `GET /api/v1/point/updates/data` (live push stream) | open, `flush_interval -1`, Envoy's quiet-stream 504 becomes 204 (see "Live stream") |
 | `GET`/`HEAD /api/v1/apps` (the app list; options can hold a database URL) and `POST .../hooks/tuning` | **no login challenge.** Anonymous is 403 and the browser stays quiet. A presented password is checked (200 or 401) |
-| everything else: NF console `/`, single-app config, `fdd` / `history` / `weather` / `sparql` hooks, schedule and site writes, BACnet writes, `/pgweb` | **basic auth** (401 + `WWW-Authenticate`). Cancelling does not load the page |
+| everything else: NF console `/`, single-app config, `fdd` / `history` / `weather` hooks, schedule and site writes, BACnet writes, `/pgweb` | **basic auth** (401 + `WWW-Authenticate`). Cancelling does not load the page |
 | `:80` `/` (plain-HTTP profile) or `:443` `/` (HTTPS profile) | 302 to `/api/v1/apps/static/<APP_ID>/` (`APP_ID` placeholder, default `open-fdd`; see "The `/` redirect and app ids"). The redirect itself does not ask for a login. The console stays at `/index.html`. |
 
 Rules live in `routes.caddy`, shared by `Caddyfile` (plain HTTP, either backend) and `Caddyfile.tls` (HTTPS).
@@ -40,7 +40,7 @@ Rules live in `routes.caddy`, shared by `Caddyfile` (plain HTTP, either backend)
   `GET /api/v1/bacnet/{configuration,local,ports,readproperty}`, site records
   (`GET /api/v1/sites`), and occupancy schedules (`GET /api/v1/schedules`). They can also start the
   read-only `schema` and `analytics` hooks and read those hooks' runs. They cannot change anything:
-  `fdd`, `history`, `weather`, `sparql` and `tuning` stay locked, and so do schedule, site and BACnet
+  `fdd`, `history`, `weather` and `tuning` stay locked, and so do schedule, site and BACnet
   writes. The data (equipment, point names, trends, schedules, BACnet configuration) is readable by
   the whole network. `POST /api/v1/auth/token` is open too, but still needs a valid client id/secret.
   `GET /api/v1/apps` stays closed because the app list includes options.

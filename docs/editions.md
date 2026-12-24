@@ -13,7 +13,7 @@ Open-FDD is one NF app, [`nf-app/`](https://github.com/bbartling/open-fdd/tree/m
 | Recommended for | One building: an edge box, a Raspberry Pi, or another embedded host | Several sites, a campus, or a portfolio |
 | Host | An ordinary edge device or VM. A 1 GB Raspberry Pi 3 works with the optional caps `duckdbMemoryLimit` `96MB` and `duckdbThreads` `1` (no caps by default) | 2 GB or more; 4 GB is comfortable |
 | History | Parquet on disk (default retention 90 days), refilled from NF's history, which keeps about 7 days. Node `@duckdb/node-api` 2.0.1-r.1 | NF's TimescaleDB connector: long-range history and results stay in the database |
-| Hook dependencies | `@duckdb/node-api`, `oxigraph` | `pg`, `oxigraph` |
+| Hook dependencies | `@duckdb/node-api` | `pg` |
 | Only on this backend | | Persisted rule tuning and sweep limits, long-range history, the occupancy calendar editor and the occupied zone temperature range slider (both save to the database) |
 
 The Timescale zip defaults `engine` to `timescale`. `engine: auto` picks Timescale only when the `timescale` option is set. Otherwise DuckDB. Naming `sqlite`, `pglite` or a DuckDB package that does not load fails the run.

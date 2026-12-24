@@ -31,7 +31,7 @@ tree only; API compatibility is the `openapi/open-fdd-ui-api.yaml` contract vers
 ## Capability flags
 
 The UI reads `GET /api/v1/open-fdd/capabilities` (see the OpenAPI spec). Hide write tuning when `rules_write` is
-false; hide export actions when `export_csv` / `export_parquet` are false; gate SPARQL panels on `sparql` and auth on
+false; hide export actions when `export_csv` / `export_parquet` are false; `sparql` is always false here; gate auth on
 `auth`.
 
 ## Auth endpoints

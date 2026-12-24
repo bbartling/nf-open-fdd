@@ -47,7 +47,6 @@
 <script defer src="rcx-overview.js"></script>
 <script defer src="rcx-presets.js"></script>
 <script defer src="energy.js"></script>
-<script defer src="export.js"></script>
 <script defer src="role-limits.js"></script>
 <script defer src="rule-tuning.js"></script>
 <script defer src="tuning.js"></script>
@@ -57,7 +56,8 @@
 <script defer src="history-axes.js"></script>
 <script defer src="lazy-cards.js"></script>
 <script defer src="app.js"></script>
-<script defer src="sparql.js"></script>
+<!-- fetched when its tab first opens (loadTabScripts in app-core.js); named here so a deploy stamps ?v= on it -->
+<script type="text/plain" data-tab-script="export" src="export.js"></script>
 <link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -82,7 +82,7 @@
   <button data-tab="fdd">Fault detection <span class="count" id="nRules"></span></button>
   <button data-tab="bacnet">Backend server <span class="count" id="nBacnet"></span></button>
   <button data-tab="export">Export</button>
-  <button data-tab="model">Model/RDF</button>
+  <button data-tab="model">Model</button>
 </nav>
 
 <main>
@@ -281,7 +281,7 @@
     </section>
   </section>
 
-  <!-- Model: Haystack tree, model checks, RDF export -->
+  <!-- Model: Haystack tree, model checks, model download -->
   <section class="tab" id="tab-model">
     <div class="stats" id="modelStats"></div>
     <section class="grid57">
@@ -299,13 +299,9 @@
       </div>
     </section>
     <section class="panel">
-      <h2>RDF (Turtle) <span class="hint">Haystack-style triples generated from the model; non-standard tags go under <code>local:</code></span>
-        <span class="actions">
-          <button class="btn" id="dlTtl">Download .ttl</button>
-          <button class="btn" id="dlJson">Download model .json</button>
-        </span>
+      <h2>Model file <span class="hint">sites, equipment, devices and points as Normal Framework holds them</span>
+        <span class="actions"><button class="btn" id="dlJson">Download model .json</button></span>
       </h2>
-      <pre class="ttl" id="ttl"></pre>
     </section>
   </section>
 </main>

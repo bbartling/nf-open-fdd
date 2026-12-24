@@ -10,21 +10,19 @@ a copy is missing, hand-edited or stale. Edit shared/..., run this script, commi
     shared/hooks/settings.js                -> nf-app/hooks/lib/settings.js
     shared/hooks/site-timezone.js           -> nf-app/hooks/lib/site-timezone.js   (the fdd / analytics hooks' site time zone, same order as the UI)
     shared/hooks/start-hook-args.js         -> nf-app/hooks/lib/start-hook-args.js   (NF StartHook string-map args)
-    shared/hooks/rdf.js                     -> nf-app/hooks/rdf.js   (the model as Turtle, paged)
     shared/zone-band.js                     -> nf-app/hooks/lib/zone-band.js, nf-app/static/zone-band.js   (the occupied zone temperature range slider's band, 5.0.22)
     shared/role-limits.js                   -> nf-app/hooks/lib/role-limits.js, nf-app/static/role-limits.js   (sweep role-limit overrides, #1589)
     shared/hooks/open_meteo_weather.js      -> nf-app/hooks/weather.js
     shared/static/<file>                    -> nf-app/static/<file>
         the dashboard shell: app-core.js (top bar, equip pickers, tab router, Overview, Charts, Points, BACnet Server,
-        Model & RDF, live loop), charts.js (chart catalog, range / history helpers), theme.js (light / dark + ECharts
+        Model, live loop), charts.js (chart catalog, range / history helpers), theme.js (light / dark + ECharts
         themes), chart-page.js (chart.html), tree.js (tree.html), base.css (CSS base); and nf.js, model.js,
         theme-init.js, tree.css, version.js
     shared/types/shapes.d.ts                -> nf-app/types/shapes.d.ts
 
 Files that are not shared stay in nf-app/: app.js (registers the FDD / RCx / Export tabs, units toggle and Run FDD
 through the ofddTabs / ofddWire registries of app-core.js), index.html / chart.html / tree.html, style.css (rules on
-top of base.css), fdd*.js, rcx*.js, energy.js, export.js, units.js, ... The SPARQL panel and hook are also shared
-(`shared/static/sparql.js`, `shared/hooks/sparql.js`).
+top of base.css), fdd*.js, rcx*.js, energy.js, export.js, units.js, ...
 
     python scripts/nf/sync_shared.py            # write the copies
     python scripts/nf/sync_shared.py --check    # exit 1 when a copy is missing or differs from its source
@@ -44,9 +42,6 @@ SHARED: dict[str, list[str]] = {
     "shared/hooks/settings.js": ["nf-app/hooks/lib/settings.js"],
     "shared/hooks/site-timezone.js": ["nf-app/hooks/lib/site-timezone.js"],
     "shared/hooks/start-hook-args.js": ["nf-app/hooks/lib/start-hook-args.js"],
-    "shared/hooks/rdf.js": ["nf-app/hooks/rdf.js"],
-    "shared/hooks/sparql.js": ["nf-app/hooks/sparql.js"],
-    "shared/static/sparql.js": ["nf-app/static/sparql.js"],
     "shared/role-limits.js": ["nf-app/hooks/lib/role-limits.js", "nf-app/static/role-limits.js"],
     "shared/rule-tuning.js": ["nf-app/hooks/lib/rule-tuning.js", "nf-app/static/rule-tuning.js"],
     "shared/zone-band.js": ["nf-app/hooks/lib/zone-band.js", "nf-app/static/zone-band.js"],

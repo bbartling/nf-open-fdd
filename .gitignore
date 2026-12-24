@@ -13,3 +13,6 @@ coverage/
 .core/
 # local RDF hook cache default (shared/hooks/rdf.js)
 .open-fdd-data/
+
+# scrubbed answers of a live NF, to read before anything is committed
+nf-recordings/

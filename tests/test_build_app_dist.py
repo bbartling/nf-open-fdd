@@ -55,7 +55,7 @@ def test_each_engine_recipe_stamps_its_badge(tmp_path):
         assert version["engineLabel"] == label and version["engineLibraryVersion"] == rec["libraryVersion"]
         assert version["engineBuild"] == recipe
         deps = json.loads((tree / "package.json").read_text(encoding="utf-8"))["dependencies"]
-        assert set(deps) == {dep, "oxigraph"}
+        assert set(deps) == {dep}
         assert "sql.js" not in deps and "@electric-sql/pglite" not in deps
 
 
@@ -91,7 +91,7 @@ def test_duckdb_option_names_match_what_the_hook_reads():
     run = (ROOT / "nf-app" / "hooks" / "lib" / "fdd-run.js").read_text(encoding="utf-8")
     assert "config.duckdbMemoryLimit" in run and "config.duckdbThreads" in run
     duckdb_opts = {o["name"] for o in dist.options_for("duckdb")}
-    assert {"duckdbMemoryLimit", "duckdbThreads", "rdfCacheDir"}.issubset(duckdb_opts)
+    assert {"duckdbMemoryLimit", "duckdbThreads"}.issubset(duckdb_opts)
 
 
 def test_zip_names(tmp_path):

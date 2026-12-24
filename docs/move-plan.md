@@ -1,5 +1,7 @@
 # Move plan: Open-FDD NF plugin to nf-open-fdd
 
+> Historical plan. In 5.2.0 the plugin dropped RDF and SPARQL, so the SPARQL steps below no longer apply; core keeps its own optional RDF bindings.
+
 Updated 2026-12-03. Step 7 (copy the plugin here with history) is done on `port/plugin-5.1.0`; the core cut-over (step 8) is still open.
 Open work is tracked in [normalframework/nf-open-fdd#2](https://github.com/normalframework/nf-open-fdd/issues/2).
 

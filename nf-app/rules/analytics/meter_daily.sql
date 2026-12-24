@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/meter_daily.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/meter_daily.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 -- Daily meter aggregates per point (UTC day buckets).
 -- Placeholders become checked literals at render; portable SQL over fdd.input_sample.
 -- delta_val is max minus min per UTC day bucket (portable ms modulo).

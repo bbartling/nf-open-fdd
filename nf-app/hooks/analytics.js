@@ -84,7 +84,7 @@ function readOnlyHttp(http) {
   });
 }
 
-// ---- NF reads (same loader as hooks/sparql.js) ------------------------------------------------------------------------
+// ---- NF reads ------------------------------------------------------------------------
 // the shared pager (lib/paging.js): pageOffset + totalCount or a token, loud on a cap or short read (#1550)
 const queryAll = (http, body) => queryPoints(http, body);
 
@@ -446,7 +446,7 @@ const startArgs = require('./lib/start-hook-args.js');
 const settings = require('./lib/settings.js');
 const siteTz = require('./lib/site-timezone.js');
 
-/** Hook arguments: NF passes the StartHook "args" object; accept the common spots (same as sparql.js). */
+/** Hook arguments: NF passes the StartHook "args" object; accept the common spots. */
 const argsOf = (ctx) => {
   return startArgs.startHookArgs(ctx, { configFallback: true, numberFields: ['days'], booleanFields: ['dense', 'checkData'] });
 };

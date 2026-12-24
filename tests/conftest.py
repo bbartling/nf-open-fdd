@@ -1,7 +1,7 @@
 """Pytest wiring for the plugin's Python tests.
 
-The plugin owns ``open_fdd.nf`` (the NF client); the rest of the ``open_fdd`` package (pandas rules, roles, SQL
-renderers) is the core. Tests that import the core need the pinned checkout from ``python scripts/fetch_core.py``
+``open_fdd`` is the core package. ``open_fdd/nf`` here is a pinned copy of its NF client, tested against this repository's
+hooks and mock. Tests that import the core need the pinned checkout from ``python scripts/fetch_core.py``
 (``.core/``, or the directory in ``OPENFDD_CORE``) and a Python with the core's dependencies. When the checkout is
 absent those tests are skipped with a message; they never fall back to some other installed ``open-fdd``.
 """
@@ -18,11 +18,11 @@ CORE = Path(os.environ.get("OPENFDD_CORE", ROOT / ".core")).resolve()
 HAVE_CORE = (CORE / "open_fdd" / "__init__.py").is_file()
 
 # Test modules that import the core package or read core sources/fixtures.
-NEEDS_CORE = {"test_nf_export_folder.py", "test_nf_sparql_data.py", "test_open_fdd_nf.py"}
+NEEDS_CORE = {"test_occupancy_calendar_parity.py", "test_generator_equivalence.py", "test_nf_export_folder.py", "test_open_fdd_nf.py"}
 
 if HAVE_CORE:
     sys.path.insert(0, str(CORE))
-    sys.path.insert(0, str(ROOT))
+    sys.path[:0] = [str(ROOT), str(ROOT / "tests" / "parity")]
     import open_fdd  # the core package
 
     # graft the plugin's open_fdd/nf onto the core package

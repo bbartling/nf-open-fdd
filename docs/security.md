@@ -24,7 +24,7 @@ The app uses a strict Content Security Policy and serves its UI libraries locall
 path, the browser loads the pinned Clerk client from the host supplied by the portal identity configuration.
 Dependencies are pinned and updated through reviewed changes.
 
-The SPARQL panel and hook reject update operations and remote SERVICE queries, and cap query size and output. CSV
+CSV
 export escapes cells that spreadsheets may interpret as formulas.
 
 ## Report a vulnerability

@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/bas_vs_web_oat.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/bas_vs_web_oat.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 -- BAS vs web OAT: bias, MAE and within-band counts per equipment.
 -- Placeholders become checked literals at render; portable SQL over fdd.input_sample.
 WITH {{> bas_vs_web_oat_carry_chain }},

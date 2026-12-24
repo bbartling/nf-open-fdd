@@ -31,7 +31,7 @@ read-only and cannot deploy).
     python3 $S --env $ENV status $M
     python3 $S --env $ENV push   $M [--skip-hooks] [--skip-deps] [--hook fdd]
     python3 $S --env $ENV run    $M                      # scheduled hooks (+ on-request hooks given --arg)
-    python3 $S --env $ENV run    $M --hook sparql --arg query='SELECT * WHERE {?s ?p ?o} LIMIT 1'
+    python3 $S --env $ENV run    $M --hook schema
     python3 $S --env $ENV run    $M --hook fdd --wait 900 | --resume 12345
     python3 $S --env $ENV pull   $M | diff $M
 
@@ -775,10 +775,17 @@ def leftover_files(c, m: dict, hooks: list[dict] | None = None) -> dict:
     return out
 
 
+def retired_hooks(m: dict, on_box) -> list[str]:
+    """Ids in the manifest's ``retiredHooks`` (hooks an earlier release had) that are among ``on_box`` and not in use again."""
+    return sorted((set(m.get("retiredHooks") or []) - {h["id"] for h in m["hooks"]}) & set(on_box))
+
+
 def hooks_after_push(c, m: dict, skip_hooks: bool = False, only_hooks: list[str] | None = None) -> list[dict]:
     """The app's hook definitions as they will stand after a push: the box's, with the manifest's pushed hooks replaced."""
     current = {h.get("id"): h for h in (c.app(m["application"]["id"]) or {}).get("hooks") or [] if isinstance(h, dict)}
     if not skip_hooks:
+        for hook_id in retired_hooks(m, current) if not only_hooks else []:
+            del current[hook_id]
         current.update({h["id"]: h for h in m["hooks"] if not only_hooks or h["id"] in only_hooks})
     return list(current.values())
 
@@ -907,6 +914,10 @@ def cmd_push(c: Console, m: dict, skip_hooks: bool = False, only_hooks: list[str
     # starts without its packages records a failed run.
     if not skip_deps:
         report_deps(install_deps(c, m, clock, sleep), app_id)
+    if not skip_hooks and not only_hooks:      # before their files go
+        for hook_id in retired_hooks(m, [h.get("id") for h in (c.app(app_id) or {}).get("hooks") or []]):
+            c.call("DELETE", f"/api/v1/apps/{app_id}/hooks/{urllib.parse.quote(hook_id, safe='')}")
+            print(f"removed retired hook {hook_id}")
     report_leftovers(leftovers, "push", force, keep_files)
     removed = set(remove_leftovers(c, app_id, leftovers_to_remove(leftovers, force, keep_files)))
     # A leftover that was kept stays in the push manifest, so doctor and the next push still know this tool wrote it.
@@ -1557,7 +1568,7 @@ def cmd_install(c, m: dict, a, clock=time.monotonic, sleep=time.sleep) -> int:
             c.call("PATCH", f"/api/v1/apps/{app_id}", {"id": app_id, "updateMask": ["configuration"],
                                                            "configuration": old_configuration})
             if not a.skip_hooks:
-                for hook_id in intended_hooks & set(old_hooks):
+                for hook_id in (intended_hooks & set(old_hooks)) | set(retired_hooks(m, old_hooks) if not a.hooks else []):
                     c.call("POST", f"/api/v1/apps/{app_id}/hooks", old_hooks[hook_id])
             c.call("PATCH", f"/api/v1/apps/{app_id}/restart", {})
             if cleanup_failures:

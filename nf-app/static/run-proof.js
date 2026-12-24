@@ -5,7 +5,7 @@
 // Resolution, first hit wins:
 //   1. the equipment's own proof: a bound status role, then a bound command role (order of `own` in the contract);
 //   2. the proof of the equipment that FEEDS it, one hop: its airRef / chilledWaterRef / hotWaterRef target, then an
-//      isFedBy target, then any equipment that lists it under `feeds` (RDF: brick:isFedBy / brick:feeds). Each feeder is
+//      isFedBy target, then any equipment that lists it under `feeds`. Each feeder is
 //      judged by its own proof (tier 1);
 //   3. a VAV with no airRef at all, when the site has exactly one AHU-class equipment: that AHU's own proof
 //      (via `assumedSingleAhu`). A dangling airRef is not guessed around. Off when assumeSingleFeeder is false.

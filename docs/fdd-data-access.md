@@ -104,7 +104,7 @@ The series records 1 when a fault is confirmed and 0 when assessed healthy. A mi
 
 NF exposes app hooks under `/api/v1/apps/{app-id}/hooks/{hook-name}`. POST to a hook route to start a run. Read
 results from its `/runs?include_results=true` route. The browser/app uses the scheduled hooks for FDD and
-weather. The SPARQL hook is on request. A successful HTTP response means NF accepted the run. Inspect run status and
+weather. A successful HTTP response means NF accepted the run. Inspect run status and
 results before treating it as complete.
 
 ## Schema ownership and data flow

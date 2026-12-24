@@ -323,8 +323,8 @@ function sendStatic(req, res, file, body) {
   return res.end(body);
 }
 
-function finishHookRun(key, run, events) {
-  const final = RUN_OUTCOME === "ABORTED" ? "STATE_ABORTED" : "STATE_SUCCESS";
+const OUTCOME_STATE = { ABORTED: "STATE_ABORTED", ERROR: "STATE_ERROR" };
+function finishHookRun(key, run, events, final = OUTCOME_STATE[RUN_OUTCOME] || "STATE_SUCCESS") {
   real.finishRun(run, final, events, Date.now());
   const list = hookRuns.get(key) || [];
   const i = list.findIndex((r) => r.pid === run.pid);
@@ -337,16 +337,17 @@ async function startHookRun(appId, hookId, args) {
   const pid = list.length + 1;
   const run = real.makeRun(pid, args, [], Date.now(), "STATE_RUNNING");
   hookRuns.set(key, [run, ...list]);
-  const finish = (events) => finishHookRun(key, run, events);
+  const finish = (events, state) => finishHookRun(key, run, events, state);
   const delay = (fn) => (RUN_DELAY_MS > 0 ? setTimeout(fn, RUN_DELAY_MS) : queueMicrotask(fn));
   if (EXECUTE_HOOKS) {
     delay(() => {
       executeHook({ base: MOCK_BASE(), hookId, args, options: installApp.options, nfAppDir: NF_APP_DIR })
         .then((events) => finish(events.length ? events : ["execute: hook finished"]))
-        .catch((e) => finish([`execute: ${e.message}`]));
+        .catch((e) => finish([`execute: ${e.message}`], "STATE_ERROR"));
     });
   } else {
-    delay(() => finish(RUN_OUTCOME === "ABORTED" ? ["mock run: aborted"] : ["mock run: nothing executed"]));
+    const said = { ABORTED: "mock run: aborted", ERROR: "mock run: hook threw" }[RUN_OUTCOME] || "mock run: nothing executed";
+    delay(() => finish([said]));
   }
   return { pid: run.pid, groups: [""] };
 }
@@ -395,6 +396,7 @@ const server = http.createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) 
   }
   const appFile = p.match(/^\/api\/v1\/apps\/open-fdd\/files(\/.*)$/);
   if (appFile && req.method === "DELETE") {
+    if (!installFiles.has(appFile[1]) && !installApp.files.some((x) => x.path === appFile[1])) return real.textError(res, 400);   // NF 3.10: 400, not 404
     installFiles.delete(appFile[1]);
     installApp.files = installApp.files.filter((x) => x.path !== appFile[1]);
     return json(res, 200, { success: true });
@@ -433,7 +435,7 @@ const server = http.createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) 
   if (p === "/api/v1/apps/open-fdd/dependencies" && req.method === "PATCH") return json(res, 200, { success: true });
   if (p === "/api/v1/apps/open-fdd/restart" && req.method === "PATCH") return json(res, 200, { success: true });
   if (p === "/" || p === "/api/v1/apps/static/open-fdd") {
-    res.writeHead(301, real.withSecurityHeaders({ Location: APP_PREFIX }));
+    res.writeHead(301, real.withSecurityHeaders({ Location: APP_PREFIX, "Content-Type": "text/plain" }));
     return res.end();
   }
   if (p === `${APP_PREFIX}version.json`) {
@@ -509,6 +511,7 @@ const server = http.createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) 
     const one = schedules.find((x) => x.uuid === decodeURIComponent(sched[1]));
     return one ? json(res, 200, { schedule: one }) : real.grpcError(res, 404);   // NF: an empty application/grpc 404
   }
+  if (p === "/api/v1/point/layers" && req.method === "GET") return json(res, 200, real.recorded("layers__list"));
   if (p === "/api/v1/equipment/classes") return json(res, 200, real.recorded("equipment__classes"));   // empty list without a page size, total as a string
   if (p === "/api/v1/point/updates/data" && req.method === "GET") {
     const wait = url.searchParams.get("wait") === "true";

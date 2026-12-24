@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/fragments/reset_scatter_plumbing.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/fragments/reset_scatter_plumbing.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 pairs AS (
 {pairs}
 ),

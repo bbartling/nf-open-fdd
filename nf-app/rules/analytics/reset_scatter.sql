@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/reset_scatter.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/reset_scatter.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 -- Reset scatter pairs: supply temperature vs outdoor air as-of.
 -- Placeholders become checked literals at render; portable SQL over fdd.input_sample.
 -- Rows keep paired (x, y) only inside each scatter max_age_ms window.

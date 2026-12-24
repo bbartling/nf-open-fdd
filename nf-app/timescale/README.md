@@ -178,3 +178,14 @@ rules are not assessed. Without the two arrays a role is just an SI conversion b
 `(point_key, ts)` samples collapse with `MAX(value)` before the wide pivot; scratch `history` / `sensor_history` then obey
 `sql/fdd/input_contract.json` `history_grain.duplicate_policy` (`max_per_column` per equipment and timestamp). Long-range chart
 buckets still use `openfdd.history_buckets` / the `history` hook.
+
+## Reading results across app versions
+
+`fdd.rule_result` keys a row by site, equipment, rule, subject, window, `rule_hash` and `config_hash`. A release that changes a
+rule's SQL, or a saved tuning change, gives the same window a second row when it is run again. Take the newest:
+
+```sql
+SELECT DISTINCT ON (site_id, equipment_id, rule_id, subject_key, window_start, window_end) *
+FROM fdd.rule_result
+ORDER BY site_id, equipment_id, rule_id, subject_key, window_start, window_end, created_at DESC;
+```

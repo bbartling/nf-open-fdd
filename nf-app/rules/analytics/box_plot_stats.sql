@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/box_plot_stats.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/box_plot_stats.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 -- Box-plot statistics per series with optional fan-running filter.
 -- Placeholders become checked literals at render; portable SQL over fdd.input_sample.
 WITH {{> box_plot_stats_plumbing }},

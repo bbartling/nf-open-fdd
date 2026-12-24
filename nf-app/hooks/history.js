@@ -22,7 +22,7 @@ const ts = require('./lib/timescale.js');
 const settings = require('./lib/settings.js');
 const startArgs = require('./lib/start-hook-args.js');
 
-/** Hook arguments: NF passes the StartHook "args" object; accept the common spots (same as sparql.js). */
+/** Hook arguments: NF passes the StartHook "args" object; accept the common spots. */
 const argsOf = (ctx) => startArgs.startHookArgs(ctx);
 
 /**

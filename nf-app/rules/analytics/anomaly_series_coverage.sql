@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/anomaly_series_coverage.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/anomaly_series_coverage.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 -- Z-score screen: per-point coverage, variance and short/constant flags.
 -- Placeholders become checked literals at render; portable SQL over fdd.input_sample.
 WITH {{> anomaly_series_coverage_plumbing }}

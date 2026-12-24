@@ -1,7 +1,7 @@
 // Rule ↔ point binding for the Open-FDD NF app. Uses fdd-catalog.json (built by
 // scripts/nf/build_rule_catalog.py from sql/fdd/registry.yaml + role_map.json + NF classes).
 // A point fills a role if its NF class is listed for the role, or else it carries every
-// marker of the role. Nothing site-specific: equipment kinds come from equip markers.
+// marker of the role (or of one alt_markers set). Nothing site-specific: equipment kinds come from equip markers.
 // Needs model.js (has, markersOf, idOf). The FDD hook uses the same rules (slice 3).
 
 /**
@@ -48,6 +48,12 @@ function equipKinds(equipRec, catalog) {
 
 const isWebRole = (role, def) => role.startsWith("web_") || role.startsWith("weather_service_") || !!(def && def.binding_scope === "weather");
 
+/** True when tags carry every marker of the role, or every marker of one alt_markers set. */
+/** @param {string[]} tags @param {any} def @returns {boolean} */
+function markerSetsMatch(tags, def) {
+  return [def.markers || [], ...(def.alt_markers || [])].some((set) => set.length > 0 && set.every((/** @type {string} */ m) => tags.includes(m)));
+}
+
 /**
  * How well point `p` fills role `role` (0 = not at all; higher = better). `equipMarkers` = the owning equip's markers:
  * the role's catalog equip_markers / equip_forbid must fit them (#31), so a VAV discharge temp fills
@@ -60,7 +66,7 @@ function roleScore(p, role, def, equipMarkers = null) {
   const tags = p.tags || [];
   if ((def.forbid || []).some((m) => tags.includes(m))) return 0;
   if (p.cls && def.classes.includes(p.cls)) return 2;
-  return def.markers.length > 0 && def.markers.every((m) => tags.includes(m)) ? 1 : 0;
+  return markerSetsMatch(tags, def) ? 1 : 0;
 }
 
 const fillsRole = (p, role, def) => roleScore(p, role, def) > 0;
