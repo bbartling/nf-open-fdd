@@ -35,6 +35,14 @@ function calendarStore(dir) {
     return doc.sites;
   }
 
+  /** Two waiting saves can both see the old lock. Rename takes it for one of them; a fresh lock taken by mistake goes back. */
+  function dropStale(/** @type {string} */ lock) {
+    const mine = `${lock}.${process.pid}.${Math.random().toString(36).slice(2)}`;
+    try { fs.renameSync(lock, mine); } catch (gone) { return; }
+    if (Date.now() - fs.statSync(mine).mtimeMs <= LOCK_WAIT_MS) { try { fs.linkSync(mine, lock); } catch (taken) { /* a newer save holds it */ } }
+    fs.rmSync(mine, { force: true });
+  }
+
   async function locked(/** @type {() => number} */ work) {
     fs.mkdirSync(dir, { recursive: true });
     const lock = `${file}.lock`;
@@ -44,7 +52,7 @@ function calendarStore(dir) {
         if (/** @type {any} */ (e).code !== 'EEXIST') throw e;
         let age = 0;
         try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch (gone) { continue; }
-        if (age > LOCK_WAIT_MS) { fs.rmSync(lock, { force: true }); continue; }
+        if (age > LOCK_WAIT_MS) { dropStale(lock); continue; }
         if (Date.now() > giveUp) throw new Error('another save is in progress; retry');
         await new Promise((resolve) => setTimeout(resolve, 20));
       }

@@ -57,6 +57,17 @@ test("two saves at once: one wins, the other is told, and sites do not overwrite
   assert.deepEqual((await store.activeRuleConfigs(null)).map((r) => r.site_id).sort(), ["S1", "S2", "S3", "__proto__", "constructor"].sort());
 });
 
+test("many saves waiting on a lock left by a dead process: every one is stored", async () => {
+  const config = box(), lock = path.join(config.parquetDir, "calendars.json.lock");
+  fs.writeFileSync(lock, "");
+  const old = new Date(Date.now() - 60_000);
+  fs.utimesSync(lock, old, old);
+  const answers = await Promise.all(Array.from({ length: 12 }, (_, i) => ask(config, "save", { site: `S${i}`, expected_revision: 0, overrides: doc("12:00") })));
+  assert.deepEqual(answers.map((a) => a.ok), Array(12).fill(true));
+  assert.equal(Object.keys(JSON.parse(fs.readFileSync(path.join(config.parquetDir, "calendars.json"), "utf8")).sites).length, 12);
+  assert.deepEqual(fs.readdirSync(config.parquetDir), ["calendars.json"], "no lock file is left");
+});
+
 test("a damaged file is reported and never overwritten", async () => {
   const config = box(), file = path.join(config.parquetDir, "calendars.json");
   fs.writeFileSync(file, '{"version":1,"sites":{"S2":');

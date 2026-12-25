@@ -189,21 +189,21 @@ def test_explicit_loopback_dsn_override_allows_an_intentional_local_forward(monk
         return SimpleNamespace(returncode=0, stdout="3\n", stderr="")
     app = _app("timescale", json.dumps({"host": "127.0.0.1", "password": "hook-secret"}))
     level, message = sync.timescale_schema_check(
-        app, {"NF_TIMESCALE_PREFLIGHT_DSN": "postgresql://forward-user@127.0.0.1:15432/fdd"}, runner=run)
+        app, {"NF_TIMESCALE_PREFLIGHT_DSN": "postgresql://forward-user@127.0.0.1:15432/fdd"}, runner=run, required=3)
     assert level == "PASS", message
     assert seen["env"]["PGHOST"] == "127.0.0.1" and seen["env"]["PGPORT"] == "15432"
     assert "PGPASSWORD" not in seen["env"]
 
 
-@pytest.mark.parametrize(("stdout", "expected"), [("3\n", "PASS"), ("2\n", "FAIL"), ("\n", "FAIL")])
-def test_timescale_schema_preflight_exact_version(stdout, expected, monkeypatch):
+@pytest.mark.parametrize(("stdout", "expected"), [("6\n", "PASS"), ("7\n", "PASS"), ("5\n", "FAIL"), ("3\n", "FAIL"), ("\n", "FAIL")])
+def test_timescale_schema_preflight_needs_this_release_or_newer(stdout, expected, monkeypatch):
     monkeypatch.setattr(sync.shutil, "which", lambda _: "psql-test")
     seen = {}
     def run(args, **kwargs):
         seen.update(args=args, **kwargs)
         return SimpleNamespace(returncode=0, stdout=stdout, stderr="secret should not escape")
     app = _app("auto", "postgresql://alice:password@192.0.2.10/fdd?sslmode=require")
-    level, message = sync.timescale_schema_check(app, {}, runner=run)
+    level, message = sync.timescale_schema_check(app, {}, runner=run, required=6)
     assert level == expected
     assert "password" not in message
     assert "password" not in " ".join(seen["args"])
@@ -225,7 +225,7 @@ def test_timescale_schema_preflight_uses_password_env_without_logging(monkeypatc
         seen.update(kwargs)
         return SimpleNamespace(returncode=0, stdout="3\n", stderr="")
     raw = json.dumps({"host": "db.example", "database": "fdd", "passwordEnv": "DB_SECRET"})
-    level, message = sync.timescale_schema_check(_app("timescale", raw), {"DB_SECRET": "top-secret"}, runner=run)
+    level, message = sync.timescale_schema_check(_app("timescale", raw), {"DB_SECRET": "top-secret"}, runner=run, required=3)
     assert level == "PASS" and "top-secret" not in message
     assert seen["env"]["PGPASSWORD"] == "top-secret"
 
@@ -241,7 +241,7 @@ def test_timescale_schema_preflight_uses_only_allowlisted_process_env_and_explic
         def run(args, **kwargs):
             seen.update(kwargs)
             return SimpleNamespace(returncode=0, stdout="3\n", stderr="")
-        level, _ = sync.timescale_schema_check(_app("timescale", raw), supplied, runner=run)
+        level, _ = sync.timescale_schema_check(_app("timescale", raw), supplied, runner=run, required=3)
         assert level == "PASS"
         assert seen["env"]["PATH"] == "process-path"
         assert seen["env"]["PGPASSWORD"] == expected
@@ -260,7 +260,7 @@ def test_timescale_schema_preflight_matches_structured_connection_defaults_and_t
     def run(args, **kwargs):
         seen.update(kwargs)
         return SimpleNamespace(returncode=0, stdout="3\n", stderr="")
-    level, _ = sync.timescale_schema_check(_app("timescale", json.dumps(config)), {}, runner=run)
+    level, _ = sync.timescale_schema_check(_app("timescale", json.dumps(config)), {}, runner=run, required=3)
     assert level == "PASS"
     assert seen["env"]["PGDATABASE"] == ("fdd" if config.get("connectionString") else "postgres")
     if config.get("password"):
@@ -286,7 +286,7 @@ def test_timescale_dsn_override_replaces_hook_credentials_and_accepts_protected_
     raw = json.dumps({"host": "hook-db", "passwordEnv": "HOOK_PASSWORD", "ssl": {"ca": "embedded-cert"}})
     env = {"NF_TIMESCALE_PREFLIGHT_DSN": "host=cli-db dbname=fdd sslmode=verify-full sslrootcert=C:/secure/ca.pem",
            "HOOK_PASSWORD": "must-not-be-used"}
-    level, message = sync.timescale_schema_check(_app("timescale", raw), env, runner=run)
+    level, message = sync.timescale_schema_check(_app("timescale", raw), env, runner=run, required=3)
     assert level == "PASS", message
     assert seen["env"]["PGHOST"] == "cli-db"
     assert seen["env"]["PGSSLROOTCERT"] == "C:/secure/ca.pem"
@@ -303,7 +303,7 @@ def test_timescale_schema_preflight_env_override_wins_and_failures_are_redacted(
         return SimpleNamespace(returncode=2, stdout="", stderr="postgres://secret")
     level, message = sync.timescale_schema_check(
         _app("timescale", "postgresql://old:secret@old/db"),
-        {"NF_TIMESCALE_PREFLIGHT_DSN": "postgresql://new:override@new/db"}, runner=run)
+        {"NF_TIMESCALE_PREFLIGHT_DSN": "postgresql://new:override@new/db"}, runner=run, required=3)
     assert level == "FAIL"
     assert "secret" not in message and "postgres://secret" not in message
     assert seen["env"]["PGHOST"] == "new"
@@ -510,7 +510,7 @@ def test_doctor_warns_only_when_latest_fdd_run_skipped_units(monkeypatch, tmp_pa
     monkeypatch.setattr(sync, "fdd_freshness", lambda *_: ("pass", "fresh"))
     monkeypatch.setattr(sync, "find_drift", lambda *_: {})
     monkeypatch.setattr(sync, "hand_edit_line", lambda *_: ("PASS", "hand edits", "none"))
-    manifest = {"application": {"id": "open-fdd"}, "_dir": tmp_path, "hooks": [hook]}
+    manifest = {"application": {"id": "open-fdd"}, "_dir": tmp_path, "files": {}, "hooks": [hook]}
     assert sync.cmd_doctor(console, manifest) == 0
     output = capsys.readouterr().out
     assert ("[WARN] fdd units: roles skipped by unit: 1 (discharge_air_volume_flow_rate 1)" in output) is warn
@@ -539,7 +539,7 @@ def test_doctor_reports_weather_disabled_not_a_failure(monkeypatch, tmp_path, ca
     monkeypatch.setattr(sync, "find_drift", lambda *_: {})
     monkeypatch.setattr(sync, "hand_edit_line", lambda *_: ("PASS", "hand edits", "none"))
     monkeypatch.setattr(sync, "weather_coords_source", lambda *_: ("pass", "coords ok"))
-    manifest = {"application": {"id": "open-fdd"}, "_dir": tmp_path, "hooks": [hook]}
+    manifest = {"application": {"id": "open-fdd"}, "_dir": tmp_path, "files": {}, "hooks": [hook]}
     code = sync.cmd_doctor(console, manifest)
     output = capsys.readouterr().out
     if disabled:

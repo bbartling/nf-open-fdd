@@ -74,7 +74,7 @@
         if (gen !== generation || states.has(site)) return;
         const { calendar, source, revision } = got;
         states.set(site, { calendar, draft: { timezone: calendar.timezone, days: copy(calendar.days) }, source, revision,
-          saved: source === "saved" ? JSON.stringify(calendar) : "", touched: false, error: "", saveError: "", busy: false, view: null });
+          saved: source === "saved" ? JSON.stringify(calendar) : "", touched: false, error: "", saveError: "", stale: false, busy: false, view: null });
         // only a stored calendar drives the charts; until then they keep the site's NF schedule (or the default)
         if (source === "default") delete root.ofddOccCalendars[site];
         else root.ofddOccCalendars[site] = calendar;
@@ -129,7 +129,7 @@
 
     /** The draft becomes the calendar when it is valid. When it is not, the last valid one stays in the charts and every row stays editable. */
     const apply = () => {
-      st.touched = true; st.saveError = "";
+      st.touched = true; if (!st.stale) st.saveError = "";
       try {
         for (const d of DAYS) {
           const day = st.draft.days[d];
@@ -182,7 +182,7 @@
     const moveBand = (which, input, commit) => {
       const next = ZB().moveHandle(bandNow(), which, ZB().fromDisplay(Number(input.value), sys));
       st.calendar = { ...st.calendar, zone_band: { lo_c: next.lo_c, hi_c: next.hi_c } };
-      st.touched = true; st.saveError = "";
+      st.touched = true; if (!st.stale) st.saveError = "";
       root.ofddOccCalendars[site] = st.calendar;
       drawBand(); drawState();
       if (commit) redraw();            // the charts preview the band when the handle is released
@@ -210,8 +210,9 @@
       const dirty = JSON.stringify(st.calendar) !== st.saved, changed = st.source === "saved" ? dirty : st.touched;
       const isDefault = JSON.stringify(st.calendar.days) === JSON.stringify(O().defaultCalendar().days);
       badge.textContent = isDefault ? "Default schedule" : "Custom schedule";
-      hours.textContent = `${hoursText(O().occupiedHoursPerWeek(st.calendar))} a week`;
-      const weekly = O().calendarSchedule(st.calendar).weekly;
+      // an invalid draft has no weekly total, and its bars would show the hours from before the edit
+      hours.textContent = st.error ? "– a week" : `${hoursText(O().occupiedHoursPerWeek(st.calendar))} a week`;
+      const weekly = st.error ? [] : O().calendarSchedule(st.calendar).weekly;
       DAYS.forEach((d, i) => {
         const day = st.draft.days[d], r = rows[d], bad = day.occupied && (O().minutesOf(day.start) == null || O().minutesOf(day.end) == null);
         r.on.checked = day.occupied;
@@ -233,7 +234,7 @@
       }
       status.textContent = st.error ? `Not saved: ${st.error}` : st.saveError || (st.busy ? "Saving…" : changed ? "Unsaved changes" : st.source === "saved" ? `Saved (revision ${st.revision})` : unsaved[st.source]);
       // a failed Save keeps the draft and leaves Save enabled to retry; only an invalid draft disables it
-      save.disabled = st.busy || !!st.error || (!dirty && !st.saveError);
+      save.disabled = st.busy || st.stale || !!st.error || (!dirty && !st.saveError);
       for (const i of [zone, reset, copyMonday, zbDefault, zbLo, zbHi]) i.disabled = st.busy;
     };
     save.addEventListener("click", async () => {
@@ -241,14 +242,19 @@
       try {
         const ans = await root.ofddTuning.callHook({ action: "save", site, scope: "site", rule_id: O().RULE_ID,
           expected_revision: st.revision, overrides: { version: 1, calendar: st.calendar } });
-        if (!ans.ok) throw new Error(ans.error || "Save failed");
+        if (!ans.ok) throw Object.assign(new Error(ans.error || "Save failed"), { code: ans.code, revision: ans.active_revision });
         st.calendar = O().normalizeCalendar(ans.calendar);
         st.draft = { timezone: st.calendar.timezone, days: copy(st.calendar.days) };
         st.saved = JSON.stringify(st.calendar); st.revision = ans.revision; st.saveError = ""; st.source = "saved"; st.touched = false;
         root.ofddOccCalendars[site] = st.calendar;
         if (root.ofddSqlAnalyticsWire && root.ofddSqlAnalyticsWire.clearMemo) root.ofddSqlAnalyticsWire.clearMemo();
         redraw();
-      } catch (e) { st.saveError = `Not saved: ${e.message || e} (your changes are kept; Save to retry)`; }
+      } catch (e) {
+        // the same Save would be refused again: this page edits an older revision
+        st.stale = e.code === "revision_conflict";
+        st.saveError = st.stale ? `Not saved: someone else saved this calendar${e.revision ? ` (revision ${e.revision})` : ""}. Reload the page to see it, then make your change again.`
+          : `Not saved: ${e.message || e} (your changes are kept; Save to retry)`;
+      }
       // the editor on screen may be a newer render of this site (a theme change during Save): refresh that one
       finally { st.busy = false; if (st.view) st.view(); }
     });

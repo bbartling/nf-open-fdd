@@ -2155,12 +2155,12 @@ def install_schema_gate(c, m: dict, a, prior: dict | None, app_id: str, environ,
     if not prior or not timescale_selected(prior):
         return "SKIP", "", False
     if not manifest_ships_probe(m):
-        lvl, text = schema_preflight(c, prior, app_id, environ)
+        lvl, text = schema_preflight(c, prior, app_id, environ, required=local_required_schema(m))
         return lvl, text, False
     if has_probe_hook(prior):
         got = probe_run(c, app_id, clock, sleep)
         if got is None:                  # hook there but no usable answer: the explicit DSN path, as before
-            lvl, text = timescale_schema_check(prior, environ)
+            lvl, text = timescale_schema_check(prior, environ, required=local_required_schema(m))
             return lvl, text, False
         want, have = local_required_schema(m), got.get("required")
         if not (isinstance(have, int) and want is not None and have < want):
@@ -2210,10 +2210,10 @@ def push_schema_verdict(c, m: dict, prior: dict, app_id: str, environ=None, cloc
     probe would otherwise approve pushing code that needs a newer schema). Push never bootstraps the probe: an app
     without it, or a probe run with no usable answer, uses the NF_TIMESCALE_PREFLIGHT_DSN path."""
     if not has_probe_hook(prior):
-        return timescale_schema_check(prior, environ)
+        return timescale_schema_check(prior, environ, required=local_required_schema(m))
     got = probe_run(c, app_id, clock, sleep)
     if got is None:
-        return timescale_schema_check(prior, environ)
+        return timescale_schema_check(prior, environ, required=local_required_schema(m))
     lvl, text = probe_verdict(got)
     want, installed = local_required_schema(m), got.get("installed")
     if lvl != "SKIP" and want is not None and isinstance(installed, int) and installed < want:
@@ -2236,8 +2236,9 @@ def schema_preflight(c, app: dict, app_id: str, environ=None, **kw) -> tuple[str
     return timescale_schema_check(app, environ, **kw)
 
 
-def timescale_schema_check(app: dict, environ=None, runner=subprocess.run) -> tuple[str, str]:
-    """Read-only preflight against the configured Timescale database, with no credentials in argv/output."""
+def timescale_schema_check(app: dict, environ=None, runner=subprocess.run, required: int | None = None) -> tuple[str, str]:
+    """Read-only preflight against the configured Timescale database, with no credentials in argv/output. ``required`` is
+    the schema version of this release (local_required_schema)."""
     env = os.environ if environ is None else environ
     engine = str(option_scalar(app, "engine") or "auto").strip().lower()
     raw = option_scalar(app, "timescale")
@@ -2349,9 +2350,11 @@ def timescale_schema_check(app: dict, environ=None, runner=subprocess.run) -> tu
         got = int(vals[-1]) if vals else 0
     except ValueError:
         got = 0
-    if got != 3:
-        return "FAIL", f"Timescale schema version {got}; this release requires 3. Run nf-app/timescale/install.sql as installer/owner"
-    return "PASS", "Timescale schema version 3"
+    if required is None:
+        return "FAIL", f"Timescale schema version {got}, but the version this release requires could not be read from hooks/lib/timescale.js"
+    if got < required:
+        return "FAIL", f"Timescale schema version {got}; this release requires {required}. Run nf-app/timescale/install.sql as installer/owner"
+    return "PASS", f"Timescale schema version {got}"
 
 
 def extra_files_line(c, m: dict) -> tuple[str, str, str]:
@@ -2726,7 +2729,7 @@ def cmd_doctor(c, m: dict, now: datetime.datetime | None = None, environ=None) -
     if timescale_selected(a) and manifest_ships_probe(m) and not has_probe_hook(a):
         line("WARN", "timescale schema", "schema probe not installed yet; install will bootstrap it")
     else:
-        schema_lvl, schema_text = schema_preflight(c, a, app_id, environ)
+        schema_lvl, schema_text = schema_preflight(c, a, app_id, environ, required=local_required_schema(m))
         line(schema_lvl, "timescale schema", schema_text or "not selected (DuckDB install, or DuckDB without a Timescale connection)")
     try:
         drift = find_drift(c, m)

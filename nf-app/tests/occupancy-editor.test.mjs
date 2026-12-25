@@ -70,6 +70,8 @@ test("an invalid day blocks Save only: the other days stay editable, and the mes
   await e.set("occStart-tue", "");
   assert.equal(e.status(), "Not saved: Tuesday needs a start and an end time");
   assert.equal(e.$("occSave").disabled, true);
+  const lit = () => e.host.all().filter((n) => n.attrs.class === "occ-on").length;
+  assert.deepEqual([e.$("occHours").textContent, lit()], ["– a week", 0], "no total and no bars from before the edit");
   await e.set("occEnd-wed", "12:00");
   assert.equal(e.$("occDay-wed").textContent, "5 h");
   assert.equal(e.$("occEnd-wed").disabled, false);
@@ -80,6 +82,7 @@ test("an invalid day blocks Save only: the other days stay editable, and the mes
   assert.match(e.status(), /Tuesday/, "moving the temperature range does not hide the error");
   await e.set("occStart-tue", "08:00");
   assert.equal(e.status(), "Unsaved changes");
+  assert.deepEqual([e.$("occHours").textContent, lit()], ["52 h a week", 7]);
   assert.equal(e.$("occSave").disabled, false);
   assert.deepEqual([e.charts().days.wed.end, e.charts().days.tue.start, e.charts().zone_band.hi_c], ["12:00", "08:00", 25], "every edit made meanwhile counts");
 });
@@ -121,12 +124,22 @@ test("the `schedule` app option shows as the start; Save gives the site its own 
   assert.equal(e.charts().days.sat.occupied, false, "the charts follow the option");
 });
 
-test("a failed Save keeps the edits and can be retried; a failed read edits nothing", async () => {
-  let fail = true;
-  const e = await open({ hook: (a) => (a.action === "get" ? { ok: true, source: "default", active: {} } : fail ? { ok: false, error: "revision conflict" } : { ok: true, calendar: a.overrides.calendar, revision: 3 }) });
+test("when someone else saved first, the page says to reload and does not offer a retry that must fail", async () => {
+  const e = await open({ hook: (a) => (a.action === "get" ? { ok: true, source: "default", active: {} } : { ok: false, code: "revision_conflict", active_revision: 4, error: "revision conflict on OCC-CALENDAR" }) });
   await e.set("occEnd-mon", "18:00");
   await e.$("occSave").fire("click");
-  assert.match(e.status(), /^Not saved: revision conflict.*Save to retry/);
+  assert.equal(e.status(), "Not saved: someone else saved this calendar (revision 4). Reload the page to see it, then make your change again.");
+  await e.set("occEnd-tue", "18:00");
+  assert.match(e.status(), /Reload the page/, "another edit does not hide it");
+  assert.equal(e.$("occSave").disabled, true);
+});
+
+test("a failed Save keeps the edits and can be retried; a failed read edits nothing", async () => {
+  let fail = true;
+  const e = await open({ hook: (a) => (a.action === "get" ? { ok: true, source: "default", active: {} } : fail ? { ok: false, error: "no database" } : { ok: true, calendar: a.overrides.calendar, revision: 3 }) });
+  await e.set("occEnd-mon", "18:00");
+  await e.$("occSave").fire("click");
+  assert.match(e.status(), /^Not saved: no database.*Save to retry/);
   assert.equal(e.$("occEnd-mon").value, "18:00");
   fail = false;
   await e.$("occSave").fire("click");
