@@ -6,7 +6,8 @@
  * reads and writes through the warm in-process connection. Layout (openfdd.parquet.v1):
  *
  *   <root>/samples/point_id=<id>/date=<YYYY-MM-DD>/part-<batch>.parquet
- *   <root>/checkpoint.json    per raw point id: min_ms, max_ms (written after the file rename)
+ *   <root>/checkpoint.json    per raw point id: min_ms, max_ms, conv (the roles and unit conversion the stored values were
+ *                             written with; a retag or a unit change makes the next run write the window again)
  *   <root>/layout.json        { format, layout_version }
  *   <root>/tmp/               DuckDB spill, capped (not the history)
  *
@@ -210,7 +211,7 @@ async function insertBatch(conn, rows, batchId) {
   }
 }
 
-async function flushSamples(conn, root, rows, ph = NO_TIMER) {
+async function flushSamples(conn, root, rows, ph = NO_TIMER, conversions = {}) {
   if (!rows.length) return 0;
   const batchId = `${Date.now().toString(36)}-${crypto.randomBytes(4).toString("hex")}`;
   await ph.run("parquet.write.batch", () => insertBatch(conn, rows, batchId), { detail: `${rows.length} rows` });
@@ -235,10 +236,13 @@ async function flushSamples(conn, root, rows, ph = NO_TIMER) {
   files.end();
   ph.run("parquet.write.checkpoint", () => {
     const doc = loadCheckpoint(root);
+    // values written with another conversion are not coverage of this one
+    for (const [id, conv] of Object.entries(conversions)) if (doc.points[id] && doc.points[id].conv !== conv) delete doc.points[id];
     for (const row of rows) {
       const rec = doc.points[row.raw_id] || { min_ms: row.ts_ms, max_ms: row.ts_ms };
       rec.min_ms = Math.min(rec.min_ms, row.ts_ms);
       rec.max_ms = Math.max(rec.max_ms, row.ts_ms);
+      if (conversions[row.raw_id]) rec.conv = conversions[row.raw_id];
       doc.points[row.raw_id] = rec;
     }
     saveCheckpoint(root, doc);
@@ -303,11 +307,22 @@ async function viewWindow(conn, root, fromMs, toMs, ph = NO_TIMER, equipmentIds 
     WHERE true${equipFilter}`);
 }
 
-async function viewHistory(conn, columns, equipmentIds, quoteId, siteId = "") {
+/**
+ * SQL test that a stored row of `role` came from the point bound to it NOW. Earlier runs may have filled the role from
+ * another point (a retag, or a release that binds differently); those samples stay in the files and must not be mixed in.
+ * pointIds = this load's { role: raw point id }; a derived role is stored as `<equipment>~<role>`. null = no binding known.
+ */
+function boundRow(role, pointIds, owners) {
+  if (!pointIds) return "";
+  const ids = pointIds[role] ? [pointIds[role]] : owners.map((o) => `${o}~${role}`);
+  return ids.length ? ` AND point_id IN (${ids.map((id) => sqlStr(pointIdFor(id))).join(", ")})` : "";
+}
+
+async function viewHistory(conn, columns, equipmentIds, quoteId, siteId = "", pointIds = null) {
   const roles = columns.filter((c) => c.name !== "equipment_id" && c.name !== "timestamp_utc");
   const aggs = roles.map((col) => {
     const src = col.type === "text" ? "value_text" : "value";
-    return `max(CASE WHEN role = ${sqlStr(col.name)} THEN ${src} END) AS ${quoteId(col.name)}`;
+    return `max(CASE WHEN role = ${sqlStr(col.name)}${boundRow(col.name, pointIds, equipmentIds)} THEN ${src} END) AS ${quoteId(col.name)}`;
   });
   const where = equipmentIds.length
     ? `kind = 'history' AND ${equipKey(siteId, equipmentIds)}`
@@ -318,14 +333,14 @@ async function viewHistory(conn, columns, equipmentIds, quoteId, siteId = "") {
     GROUP BY equipment_id, ts_ms`);
 }
 
-async function viewWeather(conn, columns, quoteId, siteId = "") {
+async function viewWeather(conn, columns, quoteId, siteId = "", pointIds = null) {
   const roles = columns.filter((c) => c.name !== "timestamp_utc").map((c) => c.name);
   const names = roles.length ? roles : [
     "outdoor_air_intake_temperature",
     "weather_service_air_temperature",
     "weather_service_air_dew_point_temperature",
   ];
-  const aggs = names.map((name) => `max(CASE WHEN role = ${sqlStr(name)} THEN value END) AS ${quoteId(name)}`);
+  const aggs = names.map((name) => `max(CASE WHEN role = ${sqlStr(name)}${boundRow(name, pointIds, ["weather"])} THEN value END) AS ${quoteId(name)}`);
   // a site's own weather first; site-less rows (written when no site id was known) only when the site has none
   const where = siteId
     ? `kind = 'weather' AND (site_id = ${sqlStr(siteId)} OR (site_id = '' AND NOT EXISTS (
@@ -388,7 +403,7 @@ async function loadWindow(conn, api, pack, input, cfg, helpers) {
     wait.end();
     ph.run("parquet.layout", () => ensureLayout(root));
     ph.run("parquet.prune", () => enforceRetention(root, days, cfg.nowMs), { detail: `${days} days` });
-    await flushSamples(conn, root, samples, ph);
+    await flushSamples(conn, root, samples, ph, input.conversions);
   }));
   const fromMs = Number(input.window && input.window.from);
   const toMs = Number(input.window && input.window.to);
@@ -403,8 +418,8 @@ async function loadWindow(conn, api, pack, input, cfg, helpers) {
   const siteId = input.siteId ? String(input.siteId) : "";   // "" (no site known): equipment-only key, as before
   await ph.run("parquet.view.window", () => viewWindow(conn, root, fromMs, toMs, ph, equipmentIds, siteId));
   const cols = helpers.tableColumns(pack, input);
-  await ph.run("parquet.view.history", () => viewHistory(conn, cols.history || [], equipmentIds, helpers.quoteId, siteId));
-  await ph.run("parquet.view.weather", () => viewWeather(conn, cols.weather || [], helpers.quoteId, siteId));
+  await ph.run("parquet.view.history", () => viewHistory(conn, cols.history || [], equipmentIds, helpers.quoteId, siteId, input.pointIds));
+  await ph.run("parquet.view.weather", () => viewWeather(conn, cols.weather || [], helpers.quoteId, siteId, input.pointIds));
   await ph.run("parquet.view.sensor", () => viewSensor(conn, equipmentIds, siteId));
   await ph.run("parquet.scratch", async () => {
     for (const [table, spec] of Object.entries(cols)) {
@@ -422,7 +437,7 @@ function coverage(root, pointIds) {
   const out = {};
   for (const id of pointIds || []) {
     const rec = points[String(id)];
-    out[String(id)] = rec ? { min_ms: Number(rec.min_ms), max_ms: Number(rec.max_ms) } : null;
+    out[String(id)] = rec ? { min_ms: Number(rec.min_ms), max_ms: Number(rec.max_ms), conv: rec.conv || "" } : null;
   }
   return out;
 }

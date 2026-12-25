@@ -68,8 +68,7 @@ python3 scripts/nf/tools/nf_portal_sensors.py lan --env ~/.secrets/nf_api.env --
 - Imported BACnet points **do not poll until a period is set**. After a scan and import, set a poll period or you
   will see model records with no values.
 - Trend (history) every point a chart or rule uses.
-- Tag spare I/O `spare`, and non-standard tags are fine, but the RDF export defines each one as a `ph:marker`
-  ([RDF and SPARQL](../../rdf-sparql.html)).
+- Tag spare I/O `spare`. Tags of your own are fine; the Model tab lists them so a misspelt marker stands out.
 - A bare controller with no ontology class of its own: model it as `controller` (or the unit it really is).
 - Brick is **either/or** in NF: enabling the Brick ontology changes the model layer, it is not a second tag set in
   parallel. Open-FDD uses Haystack.
@@ -77,4 +76,4 @@ python3 scripts/nf/tools/nf_portal_sensors.py lan --env ~/.secrets/nf_api.env --
   Object Explorer). After that, selection can be by tag.
 - Never repair a damaged point by passing its uuid to `POST /api/v1/bacnet/local`; see [NF gotchas](nf-gotchas.html).
 - Start a modeling session (`session start` in the NF MCP) before bulk tag writes so there is an undo log.
-- Check the result in the app: the FDD tab lists missing roles, and Model and RDF flags dangling refs.
+- Check the result in the app: the FDD tab lists missing roles, and the Model tab flags refs that point at nothing.

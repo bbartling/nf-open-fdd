@@ -54,19 +54,6 @@ test("toPoint reads tags, refs, units and labels from NF attrs", () => {
   assert.equal(ctx.toPoint(FIXTURE.points[6]).tags.length, 0);
 });
 
-test("Turtle export: every ref target and every non-standard tag is defined (no orphans)", () => {
-  const ctx = load("paging.js", "nf.js", "model.js");
-  const { turtle, nonStandard } = ctx.modelToTurtle(modelFor(ctx), "urn:test:");
-  assert.deepEqual([...nonStandard], ["rooftop", "spare"]);
-  const defined = new Set([...turtle.matchAll(/^local:(\S+)\n\s+a /gm)].map((m) => m[1]));
-  const refs = [...turtle.matchAll(/(?:siteRef|equipRef|deviceRef|weatherStationRef) local:(\S+?)(?= ;| \.)/g)].map((m) => m[1]);
-  assert.ok(refs.length >= 8);
-  for (const r of refs) assert.ok(defined.has(r), `ref to undefined ${r}`);
-  for (const t of nonStandard) assert.ok(defined.has(t), `tag ${t} not defined`);
-  assert.match(turtle, /rdfs:label "Supply \\"air\\" temp"/);          // quotes escaped
-  assert.ok(!/local:u-INTERNAL/.test(turtle), "untagged objects stay out of the graph");
-});
-
 test("pointSets picks cards, status and weather by tags only", () => {
   const ctx = load("paging.js", "nf.js", "model.js", "charts.js");
   const sets = ctx.pointSets(modelFor(ctx), "site-a", "");
@@ -193,7 +180,7 @@ test("FDD catalog covers every registry rule and only names NF classes", () => {
     for (const c of def.classes) assert.ok(nf.has(c), `${role}: ${c} is not an NF class`);
     if (role === catalog.operating_status.role) continue;   // resolved from the model (own proof, feeding equipment), never class- or marker-bound
     if (role === "zone_satisfied_fraction") continue;   // a site aggregate the FDD hook computes (sql/analytics/zone_satisfied_fraction.sql), never bound to a point
-    if (role === "outdoor_air_intake_minimum") continue;   // explicit-only (roles contract explicit_only, #1999): bound by ofddRole or SPARQL ?role, never by markers
+    if (role === "outdoor_air_intake_minimum") continue;   // explicit-only (roles contract explicit_only, #1999): bound by ofddRole, never by markers
     assert.ok(def.classes.length || def.markers.length, `${role} cannot match anything`);
   }
 });
@@ -639,4 +626,9 @@ test("Timescale history: more than 200 uuids are sent in batches of at most 200 
   assert.equal(Object.keys(res.coverage.points).length, 450);
   assert.equal(res.total, 450);
   assert.match(res.bucket, /mixed/);
+});
+
+test("the site's own tags are the markers Haystack does not define", () => {
+  const ctx = load("paging.js", "nf.js", "model.js");
+  assert.deepEqual([...ctx.siteOwnTags(modelFor(ctx))], ["rooftop", "spare"]);
 });

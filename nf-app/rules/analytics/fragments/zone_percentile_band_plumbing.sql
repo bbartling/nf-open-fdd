@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/fragments/zone_percentile_band_plumbing.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/fragments/zone_percentile_band_plumbing.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 zone_t AS (
   SELECT zone_key, ts_ms - ts_ms % {bucket_ms} AS t_ms, AVG(value) AS value
   FROM zb_sample

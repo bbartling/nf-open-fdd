@@ -1,4 +1,4 @@
-"""Readers for the NF app's offline exports: the Export-tab CSV and the Model & RDF Turtle.
+"""Reader for the NF app's offline export: the Export-tab CSV.
 
 CSV (``nf-app/static/export.js``): UTF-8 with a BOM (so Excel reads degree signs), CRLF line ends,
 header ``timestamp`` (local wall clock, no zone), ``timestamp_utc`` (ISO, Z), then one column per
@@ -6,8 +6,6 @@ point named ``"<equip> <point dis> [<unit>]"`` (equip and unit parts dropped whe
 name gets `` (2)``, `` (3)``...). Cells are numbers; a text cell Excel could read as a formula
 starts with ``'``. The unit in brackets is whatever the Export tab was set to (stored or display
 system), so values are converted to SI from that unit.
-
-Turtle: ``modelToTurtle`` in ``nf-app/static/model.js``. Needs the optional ``rdflib`` extra.
 """
 
 from __future__ import annotations
@@ -19,7 +17,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from open_fdd.nf.client import NFError
-from open_fdd.nf.model import (FRACTION_UNIT, Model, Point, column_for, load_catalog, role_scales, si_plan_for)
+from open_fdd.nf.model import Point, column_for, load_catalog, si_plan_for
 
 BOM = "﻿"
 _UNIT = re.compile(r"\s*\[([^\]]*)\]\s*$")
@@ -81,8 +79,8 @@ def csv_frames(
     A CSV has no model, so a column is matched to a role by its point name: the text after the
     equipment name equals (or ends with) a catalog role name or key (``discharge-air-temp``,
     ``air_handling_unit_discharge_air_temperature`` ...), or you pass ``column_roles={"AHU-1 SAT [°F]": "air_handling_unit_discharge_air_temperature"}`` (SQL role keys or
-    pandas column names). The equipment is the label's prefix before that name. A unitless column
-    whose values all lie in 0-1 is kept as a fraction/boolean role (it is the same in both).
+    pandas column names). The equipment is the label's prefix before that name. A 0/1 status or
+    start/stop column needs no unit; a valve, damper or speed column does (``%`` or ``ratio``).
     Everything else is dropped; the frame's ``attrs["skipped"]`` says why.
     """
     import pandas as pd
@@ -130,8 +128,6 @@ def csv_frames(
         kind = "Number"
         if unit.lower() in ("bool", "boolean"):  # what `open-fdd-nf pull` writes for 0/1 roles
             kind, unit = "Bool", ""
-        elif not unit and series.dropna().between(0, 1).all() and series.notna().any():
-            kind = "Bool"  # unitless 0-1: valid as a fraction or a 0/1 status either way
         plan = si_plan_for(role, Point("", name, name, [], unit, kind, equip, "", "", "", "", None))
         if plan.convert is None:
             skipped[label] = f"role {role} {plan.reason}"
@@ -154,78 +150,3 @@ def csv_frames(
                         "window_sec": int(step) if step == step and step > 0 else 300})
         out[(site, equip)] = f
     return out
-
-
-# ---------------------------------------------------------------------------- Turtle
-def read_turtle(source: str | Path) -> Model:
-    """A ``Model`` (sites, equips, devices, points) from the app's Turtle export (needs ``rdflib``).
-
-    Ids are the Turtle local names (what the refs point at); a point's uuid is its
-    ``ref:hasTimeseriesId``.
-    """
-    try:
-        from rdflib import Graph, Literal, Namespace, RDF, RDFS, URIRef
-    except ImportError as exc:  # pragma: no cover - optional extra
-        raise NFError("reading Turtle needs rdflib: pip install 'open-fdd[rdf]'") from exc
-    g = Graph()
-    if isinstance(source, Path) or (isinstance(source, str) and "\n" not in source and Path(source).is_file()):
-        g.parse(str(source), format="turtle")
-    else:
-        g.parse(data=str(source), format="turtle")
-    REF = Namespace("https://brickschema.org/schema/Brick/ref#")
-    local = next((str(ns) for p, ns in g.namespaces() if p == "local"), "")
-
-    def lname(node: Any) -> str:
-        s = str(node)
-        return s[len(local):] if local and s.startswith(local) else re.split(r"[#/]", s)[-1]
-
-    def one(s: Any, suffix: str) -> str:
-        for p, o in g.predicate_objects(s):
-            if str(p).endswith(suffix):
-                return str(o) if isinstance(o, Literal) else lname(o)
-        return ""
-
-    kinds = {"site": [], "equip": [], "device": [], "point": []}
-    for s, _, t in g.triples((None, RDF.type, None)):
-        k = re.split(r"[#/]", str(t))[-1]
-        if k in kinds and isinstance(s, URIRef):
-            kinds[k].append(s)
-
-    def tags(s: Any) -> list[str]:
-        # Versioned (4.0.0#) and older unversioned Haystack hasTag IRIs.
-        return sorted(lname(o) for p, o in g.predicate_objects(s)
-                      if str(p).endswith("hasTag") and "project-haystack.org/def/" in str(p))
-
-    def entity(s: Any, extra: dict[str, str] | None = None) -> dict:
-        attrs = {"id": lname(s), "dis": str(g.value(s, RDFS.label) or lname(s)),
-                 "markers": ",".join(tags(s))}
-        for k, suffix in (("siteRef", "siteRef"), ("equipRef", "equipRef"), ("deviceRef", "deviceRef")):
-            v = one(s, suffix)
-            if v:
-                attrs[k] = v
-        attrs.update(extra or {})
-        return {"uuid": lname(s), "name": attrs["dis"], "attrs": attrs}
-
-    sites = [{**entity(s), "pointType": "SITE"} for s in sorted(kinds["site"])]
-    equips = [{**entity(s), "pointType": "EQUIPMENT"} for s in sorted(kinds["equip"])]
-    devices = [{**entity(s), "pointType": "DEVICE"} for s in sorted(kinds["device"])]
-    points: list[Point] = []
-    for s in sorted(kinds["point"]):
-        uuid = lname(s)
-        for ref in g.objects(s, REF.hasExternalReference):
-            tid = g.value(ref, REF.hasTimeseriesId)
-            if tid is not None:
-                uuid = str(tid)
-                break
-        extra = {"unit": one(s, "unit"), "kind": one(s, "kind"), "class": one(s, "nfClass"),
-                 "weatherStationRef": one(s, "weatherStationRef")}
-        rec = {**entity(s, {k: v for k, v in extra.items() if v}), "uuid": uuid, "pointType": "POINT"}
-        a = rec["attrs"]
-        points.append(Point(uuid=uuid, name=" ".join(t for t in tags(s) if t not in {"point", "his", "cur", "writable", "sensor"}) or a["dis"],
-                            dis=a["dis"], tags=tags(s), unit=a.get("unit", ""), kind=a.get("kind") or "Number",
-                            equip_ref=a.get("equipRef", ""), site_ref=a.get("siteRef", ""),
-                            weather_ref=a.get("weatherStationRef", ""), device_ref=a.get("deviceRef", ""),
-                            cls=a.get("class", ""), latest=None, rec=rec))
-    if not sites:
-        raise NFError("no phIoT:site in this Turtle")
-    return Model(sites, equips, devices, points)

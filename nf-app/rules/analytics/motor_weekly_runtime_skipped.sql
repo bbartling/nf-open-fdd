@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/motor_weekly_runtime_skipped.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/motor_weekly_runtime_skipped.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 -- Motor families skipped when status/command binding is ambiguous.
 -- Placeholders become checked literals at render; portable SQL over fdd.input_sample.
 -- Rows report ambiguous_binding when more than one point maps to a family.

@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/fragments/mwr_aligned_intervals.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/fragments/mwr_aligned_intervals.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 aligned AS (
   SELECT x.equipment_id, x.role, x.family, x.t, x.dt_ms, x.value,
          CASE WHEN EXISTS (SELECT 1 FROM weeks w WHERE w.equipment_id = x.equipment_id)

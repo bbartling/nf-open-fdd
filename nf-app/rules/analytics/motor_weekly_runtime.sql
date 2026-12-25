@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/motor_weekly_runtime.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/motor_weekly_runtime.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 -- Weekly motor run hours: normalized > 5%, valid dt_ms <= max_gap.
 WITH {{> mwr_src_chosen_series}},
 {{> mwr_week_occ_slots}},

@@ -1144,6 +1144,69 @@ test("openfdd_rt least-privilege role can read views and write fdd tables, never
   }
 });
 
+/** The ```sql block of the README that starts with `first`, with the documented role and database names replaced. */
+function readmeSql(first, role, dbName) {
+  const block = [...here("../README.md").matchAll(/```sql\n([\s\S]*?)```/g)].map((m) => m[1]).find((x) => x.startsWith(first));
+  assert.ok(block, `README has a block that starts with ${first}`);
+  return block.replaceAll("openfdd_rt", role).replaceAll("DATABASE nf ", `DATABASE "${dbName}" `);
+}
+
+test("the README's grants, word for word, are enough for a whole run; its newest-row query returns the last run", { skip, timeout: 180000 }, async () => {
+  await seed();
+  const dbName = (await db.query("SELECT current_database() AS d")).rows[0].d;
+  const role = `openfdd_rt_${newToken().slice(0, 8)}`, password = newToken();
+  await db.query(`CREATE ROLE ${role} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE`);
+  try {
+    await db.query(readmeSql("GRANT USAGE ON SCHEMA public", role, dbName));
+    const can = (await db.query("SELECT has_database_privilege($1, current_database(), 'CREATE') AS c", [role])).rows[0].c;
+    assert.equal(can, false, "the documented role cannot create schemas");
+    const url = new URL(urlForDb(PGURL, dbName));
+    url.username = role; url.password = password;
+    const r2u = Object.fromEntries(Object.entries(roleToUuid).filter(([role_]) => catalog.roles[role_]));
+    const from = "2026-09-21T00:00:00Z", to = "2026-09-22T00:00:00Z";
+    const runs = [];
+    for (const [ruleHash, at] of [["old-release", "2026-09-22T00:00:10Z"], ["new-release", "2026-09-22T00:03:00Z"]]) {   // two releases, one window
+      const eng = await createEngine({ kind: "timescale", pack, config: { connectionString: url.toString() } });
+      try {
+        await eng.load(withRunProof({ equipId: EQUIP, siteId: "grants", ...scaled(r2u, unitsByUuid).args, from, to, stepSec: STEP }));
+        const rows = [];
+        for (const id of Object.keys(pack.rules)) {
+          const row = (await eng.query(id))[0];
+          if (row) rows.push({ ...eng.resultRow({ runTs: at, equip: EQUIP, site: "grants", ruleId: id, row, windowStart: from, windowEnd: to }), rule_hash: ruleHash });
+        }
+        assert.equal(await eng.writeResults(rows), rows.length);
+        await eng.ruleConfigOverrides();
+        runs.push(rows.length);
+      } finally { await eng.close(); }
+    }
+    assert.ok(runs[0] > 5 && runs[0] === runs[1], `rules answered: ${runs}`);
+    const newest = (await db.query(readmeSql("SELECT DISTINCT ON", role, dbName))).rows.filter((r) => r.site_id === "grants");
+    assert.equal(newest.length, runs[1]);
+    assert.ok(newest.every((r) => r.rule_hash === "new-release"), "one row per rule, from the later run");
+  } finally {
+    await db.query("DELETE FROM fdd.rule_result WHERE site_id = 'grants'");
+    await db.query("DELETE FROM fdd.point WHERE site_id = 'grants'");
+    await db.query(`DROP OWNED BY ${role}`);
+    await db.query(`DROP ROLE ${role}`);
+  }
+  sourceDirty = true;
+});
+
+test("schema hook: the saved calendars of every site reach a viewer with no login, nothing else of the table does", { skip, timeout: 60000 }, async () => {
+  if (sourceDirty) await seed();
+  const schema = require("../../hooks/schema.js"), tuning = require("../../hooks/tuning.js");
+  const saved = await tuning.handle({ sdk: { logEvent() {} }, connect: async () => db, templates: pack.role_limit_templates,
+    args: { action: "save", site: "cal-site", rule_id: "OCC-CALENDAR", expected_revision: 0, overrides: JSON.stringify({ version: 1, calendar: { timezone: "America/Chicago" } }) } });
+  assert.equal(saved.ok, true, saved.error);
+  try {
+    const answer = await schema.handle({ sdk: { logEvent() {} }, config: { engine: "timescale", timescale: JSON.stringify({ host: "db.internal", user: "u", password: "s3cret" }) }, client: db });
+    assert.equal(answer.ok, true, answer.error);
+    assert.equal(answer.settings.timescale, true);
+    assert.equal(answer.settings.calendars["cal-site"].timezone, "America/Chicago");
+    assert.ok(!/s3cret|db\.internal|created_by|revision/.test(JSON.stringify(answer.settings)));
+  } finally { await db.query("DELETE FROM fdd.rule_config WHERE site_id = 'cal-site'"); }
+});
+
 test("occupancy calendar: save, get, reset and rollback round-trip per site on the real database (5.0.20)", { skip, timeout: 60000 }, async () => {
   const tuning = require("../../hooks/tuning.js");
   const call = (args) => tuning.handle({ sdk: { logEvent: () => {} }, args, connect: async () => db, pack });

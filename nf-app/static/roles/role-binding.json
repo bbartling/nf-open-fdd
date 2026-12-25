@@ -2,7 +2,7 @@
   "vocabulary": "openfdd-roles",
   "version": "1.1.0-draft.1",
   "source": "roles/openfdd-roles.json",
-  "note": "223P patterns are in roles-223p.ttl. This file is the Haystack overlay: NF class, markers, SI unit, required.",
+  "note": "223P patterns are in core (sql/fdd/roles-223p.ttl). This file is the Haystack overlay: NF class, markers, SI unit, required.",
   "equip_marker_implies": {
     "vav": [
       "airTerminalUnit"

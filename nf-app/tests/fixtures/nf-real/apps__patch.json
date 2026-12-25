@@ -5,6 +5,6 @@
     "status": 200,
     "contentType": "application/json",
     "headers": { "cache-control": "no-store" },
-    "body": { "success": true }
+    "body": {}
   }
 }

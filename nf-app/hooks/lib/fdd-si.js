@@ -31,10 +31,11 @@ function roleScale(role, catalog) {
  *   skipped = roles that cannot be brought to their scale; scaled = roles divided by 100; bool = 0/1 roles.
  * The scales (sql/fdd/README.md, "Input contract"): the SQL rules never guess a scale by magnitude, so this is the
  * ONE place that decides, from the point's DECLARED unit and kind. hooks/lib/timescale.js applies exactly these
- * decisions (plan.scaled / plan.bool) in SQL.
- *   fraction  unit "%"/"percent" -> v/100; unit ratio/fraction/0-1 -> as is; kind Bool -> as is (0/1 is a valid
- *             fraction); NO unit (or any other unit) -> SKIPPED and logged, never guessed (a unitless 0-100
- *             command cannot be told from a 0-1 one).
+ * decisions (plan.scaled / plan.raised / plan.bool) in SQL.
+ *   PERCENT   (valves, dampers, fan speed; 0-100) kind Bool -> v*100 (on = 100 %); unit "%"/"percent" -> as is; unit
+ *             ratio/fraction/0-1 -> v*100; NO unit (or any other unit) -> SKIPPED and logged, never guessed (a unitless
+ *             0-100 command cannot be told from a 0-1 one).
+ *   fraction  the older 0-1 scale (tests, old catalogs): unit "%" -> v/100; ratio/fraction/0-1 or kind Bool -> as is.
  *   boolean   kind Bool -> as is; Number/Enum: a "%" unit is /100 first; the value must then lie in [0, 1]
  *             (a resampled 0/1 status is an on-fraction of the bucket) - anything outside is REJECTED (null), not
  *             thresholded and not rescaled: a 0-100 analog or an enum 1/2/3 is not 0/1 data.
@@ -56,8 +57,9 @@ function siPlan(roles, catalog, log, warned) {
     if (scale === 'PERCENT') {
       // Damper, valve and fan speed are PERCENT 0-100. A percent unit is already there. A 0-1 fraction unit is ×100.
       const pct = !!probe && probe.quantity === 'percent' && !/rh/i.test(unit);
-      if (pct || isBoolKind(p.kind)) { plan.convert[role] = (v) => v; }
-      else if (FRACTION_UNIT.test(unit)) { plan.convert[role] = (v) => v * 100; plan.raised.add(role); }
+      // An on/off point (Bool) reads 0 or 1: on is 100 %, so it takes the same ×100. The kind decides before the unit does.
+      if (isBoolKind(p.kind) || FRACTION_UNIT.test(unit)) { plan.convert[role] = (v) => v * 100; plan.raised.add(role); }
+      else if (pct) { plan.convert[role] = (v) => v; }
       else { skip(role, p, unit ? `is PERCENT 0-100 but unit "${unit}" is not a percent or fraction` : 'is PERCENT 0-100 but its point has no unit (0-100 or 0-1 cannot be told apart)'); continue; }
       plan.percent.add(role);
       plan.unit[role] = 'PERCENT';

@@ -42,7 +42,6 @@ PUBLIC = [
     ("GET", "/apple-touch-icon.png"),
     ("GET", "/apple-touch-icon-precomposed.png"),
     ("GET", "/api/v1/point/data?uuids=1&window=300s"),
-    ("HEAD", "/api/v1/platform/info"),
     ("GET", "/api/v1/bacnet/configuration"),
     ("GET", "/api/v1/bacnet/local"),
     ("GET", "/api/v1/bacnet/ports"),
@@ -65,6 +64,8 @@ QUIET = [
     ("GET", "/api/v1/apps"),
     ("HEAD", "/api/v1/apps"),
     ("POST", "/api/v1/apps/open-fdd/hooks/tuning"),
+    ("POST", "/api/v1/apps/open-fdd/hooks/fdd"),
+    ("POST", "/api/v1/apps/open-fdd/hooks/history"),
 ]
 
 # No login: 401 + WWW-Authenticate, upstream not called. Cancelling the dialog stops here.
@@ -77,11 +78,12 @@ PROTECTED = [
     ("POST", "/api/v1/apps"),
     ("PATCH", "/api/v1/apps/open-fdd"),
     ("DELETE", "/api/v1/apps/open-fdd"),
-    ("POST", "/api/v1/apps/open-fdd/hooks/fdd"),
     ("GET", "/api/v1/apps/open-fdd/hooks/fdd/runs"),
-    ("POST", "/api/v1/apps/open-fdd/hooks/history"),
+    ("GET", "/api/v1/apps/open-fdd/hooks/history/runs"),
+    ("GET", "/api/v1/apps/open-fdd/hooks/tuning/runs"),
+    ("POST", "/api/v1/platform/info"),
     ("POST", "/api/v1/apps/open-fdd/hooks/weather"),
-    ("POST", "/api/v1/apps/open-fdd/hooks/sparql"),
+    ("POST", "/api/v1/apps/open-fdd/hooks/unknown"),
     ("POST", "/api/v1/apps/open-fdd/hooks/schema/runs"),
     ("POST", "/api/v1/apps/other-app/hooks/schema"),
     ("POST", "/api/v1/apps/other-app/hooks/analytics"),
@@ -397,6 +399,30 @@ def main() -> None:
                 status, headers, _body = fetch(base, method, path, PASSWORD + "-no")
                 check(status == 401 and "basic" in challenge(headers).lower() and not seen(method, path),
                       f"quiet {method} {path} did not reject a bad login ({status} {challenge(headers)!r})")
+
+            # platform/info: Caddy answers an anonymous viewer itself; NF's ids and address never leave.
+            info = "/api/v1/platform/info"
+            for method in ("GET", "HEAD"):
+                reset()
+                status, headers, body = fetch(base, method, info)
+                check(status == 200 and not challenge(headers), f"anonymous {method} {info} -> {status}")
+                check(not seen(method, info) and b"UPSTREAM" not in body, f"anonymous {method} {info} reached upstream")
+                if method == "GET":
+                    check(json.loads(body) == {"openfddReadOnly": True}, f"anonymous {info} answered {body!r}")
+                    check(headers.get("Content-Type") == "application/json", f"{info} content type {headers.get('Content-Type')!r}")
+                reset()
+                status, headers, body = fetch(base, method, info, PASSWORD)
+                check(status == 200 and seen(method, info), f"{method} {info} with a login did not reach upstream ({status})")
+                reset()
+                status, headers, _body = fetch(base, method, info, PASSWORD + "-no")
+                check(status == 401 and not seen(method, info), f"{method} {info} accepted a bad login ({status})")
+
+            # the app's pages take scripts from this address only; one policy, not one per matcher
+            _status, headers, _body = fetch(base, "GET", "/api/v1/apps/static/open-fdd/index.html")
+            policies = headers.get_all("Content-Security-Policy") or []
+            check(policies == ["script-src 'self'; frame-ancestors 'self'"], f"app page policy {policies}")
+            _status, headers, _body = fetch(base, "GET", "/", PASSWORD)
+            check(headers.get_all("Content-Security-Policy") == ["frame-ancestors 'self'"], "console policy changed")
 
             for method, path in PROTECTED:
                 reset()

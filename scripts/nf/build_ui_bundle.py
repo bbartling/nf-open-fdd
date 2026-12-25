@@ -26,6 +26,7 @@ VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
 MAX_GZIP_BYTES = int(1.5 * 1024 * 1024)
 FIXED_ZIP_TIME = (2026, 1, 1, 0, 0, 0)
 HTML_FILES = ("index.html", "chart.html", "tree.html")
+ASSET_REF = re.compile(r'(?<![\w-])(src|href)="(?![a-z][a-z0-9+.-]*:|/|#)([^"?#]+\.(?:js|mjs|css))"')   # as in hooks/nf_app_sync.py
 
 
 def embed_nf_js(src: str) -> str:
@@ -82,6 +83,19 @@ def gzip_size(data: bytes) -> int:
     return buf.tell()
 
 
+def stamp_assets(stage: Path) -> None:
+    """app.js -> app.js?v=<content hash> in the pages, so a browser never mixes files of two bundle versions."""
+    def stamp(match: re.Match) -> str:
+        asset = stage / match.group(2)
+        if not asset.is_file():
+            return match.group(0)
+        return f'{match.group(1)}="{match.group(2)}?v={hashlib.sha256(asset.read_bytes()).hexdigest()[:10]}"'
+
+    for html in HTML_FILES:
+        page = stage / html
+        page.write_text(ASSET_REF.sub(stamp, page.read_text(encoding="utf-8")), encoding="utf-8")
+
+
 def check_html_scripts(stage: Path) -> list[str]:
     bad = []
     for html in HTML_FILES:
@@ -97,6 +111,7 @@ def build(out_dir: Path) -> tuple[Path, Path]:
     with tempfile.TemporaryDirectory(prefix="open-fdd-ui-") as tmp:
         stage = Path(tmp)
         files = collect_files(stage)
+        stamp_assets(stage)
         bad = check_html_scripts(stage)
         if bad:
             raise SystemExit("bundle HTML must not load remote scripts:\n  " + "\n  ".join(bad))

@@ -69,9 +69,10 @@
     if (!list.length) return { option: null, gridCount: 0, heightPx: 0 };
     const grids = [], xAxis = [], yAxis = [], series = [];
     list.forEach((g, i) => {
-      grids.push({ left: 64, right: 150, top: topPad + i * rowH, height: rowH - 12 });   // right: room for the line labels
+      grids.push({ left: 78, right: 150, top: topPad + i * rowH, height: rowH - 12 });   // right: room for the line labels
       xAxis.push(hiddenX(i, !withLane && i === list.length - 1));
-      yAxis.push({ type: "value", gridIndex: i, scale: true, name: g.unit || g.family.replace(/^other:/, ""), nameTextStyle: { fontSize: 11 } });
+      // the unit runs up the side: at the top it sat on the numbers of the row above
+      yAxis.push({ type: "value", gridIndex: i, scale: true, splitNumber: 3, name: g.unit || g.family.replace(/^other:/, ""), nameLocation: "middle", nameGap: 48, nameTextStyle: { fontSize: 11 } });
       for (const s of g.series) {
         series.push({
           name: s.name, type: "line", xAxisIndex: i, yAxisIndex: i, showSymbol: false, connectNulls: false,
@@ -301,7 +302,7 @@
 
   /**
    * #1646: the run proof that grey "equipment off" shading comes from, resolved like the FDD hook (static/run-proof.js:
-   * own status, own command, then one hop to the feeding equipment over an explicit RDF link). Without the resolver
+   * own status, own command, then one hop to the feeding equipment over an explicit feeds / isFedBy reference). Without the resolver
    * or a model, the rule's own bound proof roles. -> { point | null, role, where: "<role> <point>, own | via feeder <id> (<link>)" }
    * @param {any} equipRec @param {Record<string, any[]>} bound @param {any} model @param {any} catalog
    */

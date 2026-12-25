@@ -1,5 +1,5 @@
 // Open-FDD tabs on top of the shared dashboard shell. The shell (top bar, equip pickers, tab router, Overview,
-// Charts, Points, BACnet Server, Model & RDF, live loop) is shared/static/app-core.js, loaded before this file; this file only
+// Charts, Points, BACnet Server, Model, live loop) is shared/static/app-core.js, loaded before this file; this file only
 // adds: FDD, RCx, Export, the display-units toggle and the Run FDD button.
 // Everything renders from `model` (model.js), narrowed by the site picker and the equip picker inside each tab.
 
@@ -135,6 +135,7 @@ async function renderFdd() {
 // The app id is the static path segment (/api/v1/apps/static/<app>/), never hard-coded.
 const APP_ID = (location.pathname.match(/\/apps\/static\/([^/]+)\//) || [])[1] || "open-fdd";
 async function runFddNow() {
+  if (viewerReadOnly) return;
   const state = $("fddRunState");
   const btn = $("fddRunNow");
   if (!btn) return;
@@ -183,7 +184,7 @@ function renderFddDetail() {
   const thr = $("fddSiParams");
   if (thr) thr.innerHTML = rows.length
     ? `<dl>${rows.map((r) => `<dt>${esc(r.name)}</dt><dd>${esc(r.text)}${r.isDefault ? '<span class="tag-default">default</span>' : `<span class="tag-site">${esc(r.source)}</span>`}</dd>`).join("")}</dl>
-      <p class="hint">${eff ? "This site's values." : "Shipped values."} Change them with Tune…</p>`
+      <p class="hint">${eff ? "This site's values." : "Shipped values."} ${viewerReadOnly ? "Sign in to see or change this site's own values." : "Change them with Tune…"}</p>`
     : '<p class="hint">No tunable parameters: this rule is fixed in the SQL.</p>';
   const ep = $("fddEpisodes");
   if (ep) {
@@ -194,7 +195,7 @@ function renderFddDetail() {
       : e.perSensor ? '<p class="hint">Per-sensor rule: see the fault lane under the chart.</p>'
       : !e.total ? '<p class="hint">No fault in the selected range.</p>'
       : `<dl>${e.shown.map((x) => `<dt>${esc(when(x.startMs))}</dt><dd>${esc(fddFormatHours(x.hours))}</dd>`).join("")}</dl>
-        <p class="hint">${e.total} episode${e.total === 1 ? "" : "s"}, ${esc(fddFormatHours(e.totalHours))} in range, longest first${e.more ? ` · ${e.more} more` : ""}</p>`;
+        <p class="hint">${e.total} episode${e.total === 1 ? "" : "s"}, ${esc(fddFormatHours(e.totalHours))} in the chart's range, longest first${e.more ? ` · ${e.more} more` : ""}${e.stepMs > 300e3 ? ` · to the nearest ${esc(fddFormatHours(e.stepMs / 3600e3))}, so it can differ from the rule's own hours` : ""}</p>`;
   }
 }
 if (typeof document !== "undefined" && document.addEventListener) {
@@ -246,7 +247,7 @@ async function showRulePlot(ruleId, equipId) {
   if (!sameRule && $("fddPlotPanel").focus) $("fddPlotPanel").focus({ preventScroll: true });   // keyboard users land in the panel; Esc returns to the row
   fddWriteUrl();
   if (typeof ofddTuning !== "undefined" && ofddTuning && ofddTuning.renderInline) {
-    ofddTuning.renderInline({ site: scope.site, equip: equipId, equipLabel: equipLabel(equipRec), ruleId, bound: row.bound, catalog });
+    if (!viewerReadOnly) ofddTuning.renderInline({ site: scope.site, equip: equipId, equipLabel: equipLabel(equipRec), ruleId, bound: row.bound, catalog });
   }
   $("fddPlotRangeStatus").textContent = "Resolving range…";
   if (typeof $("fddPlotPanel").scrollIntoView === "function") $("fddPlotPanel").scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -733,6 +734,11 @@ async function queryTimescaleHistoryBatch({ cleanIds, fromMs, toMs, bucket, olde
     to: new Date(toMs).toISOString(),
     ...(bucket ? { bucket: String(bucket) } : {}),
   };
+  if (viewerReadOnly) {     // the history hook needs a login; NF's own history still draws the charts
+    timescaleHistoryState.disabled = true;
+    timescaleHistoryState.reason = "stored history needs a login";
+    return { ok: false, error: timescaleHistoryState.reason, status: 403 };
+  }
   let pid;
   try {
     const started = await api(`/api/v1/apps/${APP_ID}/hooks/history`, body);
@@ -806,7 +812,12 @@ if (typeof globalThis !== "undefined") {
   globalThis.ofddTimescaleOldest = queryTimescaleOldest;
 }
 
-ofddTabs.export = () => ofddExport.render({ model, scope: { ...scope, equip: exportEquipId() }, timescaleHistory: queryTimescaleHistory });
+let exportOpened = 0;
+ofddTabs.export = async () => {
+  const opened = ++exportOpened;              // leaving and coming back while the script loads renders once
+  await loadTabScripts("export");
+  if (activeTab === "export" && opened === exportOpened) ofddExport.render({ model, scope: { ...scope, equip: exportEquipId() }, timescaleHistory: queryTimescaleHistory });
+};
 for (const tab of ["fdd", "export"]) ofddEquipScoped.add(tab);     // these get an equip picker too (never an "all" choice)
 
 ofddWire.push(() => {

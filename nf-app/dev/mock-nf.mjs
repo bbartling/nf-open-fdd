@@ -285,6 +285,7 @@ const note = (route, n) => writes.calls.push({ route, n });
 
 // Minimal installer API fixture. It is isolated from the synthetic point store and exists only
 // to exercise snapshot/verify/rollback behavior; it does not model authentication or NF secrets.
+let installFixture = false;
 const installApp = { id: "open-fdd", name: "Open-FDD", status: "STATUS_INSTALLED", files: [],
   options: [], configuration: {}, hooks: [] };
 const installFiles = new Map();
@@ -323,8 +324,8 @@ function sendStatic(req, res, file, body) {
   return res.end(body);
 }
 
-function finishHookRun(key, run, events) {
-  const final = RUN_OUTCOME === "ABORTED" ? "STATE_ABORTED" : "STATE_SUCCESS";
+const OUTCOME_STATE = { ABORTED: "STATE_ABORTED", ERROR: "STATE_ERROR" };
+function finishHookRun(key, run, events, final = OUTCOME_STATE[RUN_OUTCOME] || "STATE_SUCCESS") {
   real.finishRun(run, final, events, Date.now());
   const list = hookRuns.get(key) || [];
   const i = list.findIndex((r) => r.pid === run.pid);
@@ -337,16 +338,17 @@ async function startHookRun(appId, hookId, args) {
   const pid = list.length + 1;
   const run = real.makeRun(pid, args, [], Date.now(), "STATE_RUNNING");
   hookRuns.set(key, [run, ...list]);
-  const finish = (events) => finishHookRun(key, run, events);
+  const finish = (events, state) => finishHookRun(key, run, events, state);
   const delay = (fn) => (RUN_DELAY_MS > 0 ? setTimeout(fn, RUN_DELAY_MS) : queueMicrotask(fn));
   if (EXECUTE_HOOKS) {
     delay(() => {
       executeHook({ base: MOCK_BASE(), hookId, args, options: installApp.options, nfAppDir: NF_APP_DIR })
         .then((events) => finish(events.length ? events : ["execute: hook finished"]))
-        .catch((e) => finish([`execute: ${e.message}`]));
+        .catch((e) => finish([`execute: ${e.message}`], "STATE_ERROR"));
     });
   } else {
-    delay(() => finish(RUN_OUTCOME === "ABORTED" ? ["mock run: aborted"] : ["mock run: nothing executed"]));
+    const said = { ABORTED: "mock run: aborted", ERROR: "mock run: hook threw" }[RUN_OUTCOME] || "mock run: nothing executed";
+    delay(() => finish([said]));
   }
   return { pid: run.pid, groups: [""] };
 }
@@ -368,6 +370,7 @@ const server = http.createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) 
   if (p === "/api/v1/_mock/install/state" && req.method === "POST") {
     installApp.files = Array.isArray(b.files) ? b.files.map((path) => ({ path })) : [];
     installApp.options = b.options || [];
+    installFixture = true;
     installApp.configuration = b.configuration || {};
     installApp.hooks = b.hooks || [];
     installFiles.clear();
@@ -383,7 +386,7 @@ const server = http.createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) 
       size: String((installFiles.get(f.path) || Buffer.alloc(0)).length) }));
     const app = { id: installApp.id, name: installApp.name, description: "", runtime: "RUNTIME_NODE_JS", compatibilityDate: "",
       hooks: installApp.hooks, files, gitUrl: "", status: installApp.status, options, minNfVersion: "", statusMessage: "",
-      configuration: installApp.configuration,   // mock-only: the installer tests read back what they PATCHed (real NF lists no such field)
+      // mock-only, and only after the test set-up call: the installer tests read back what they PATCHed (real NF lists no such field)
       auth: { apiKey: { scopes: ["normalgw.hpl.v1.readwrite"], clientId: "<redacted>", clientSecret: "<redacted>" } } };
     return json(res, 200, { applications: [app], totalCount: "1" });
   }
@@ -395,9 +398,10 @@ const server = http.createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) 
   }
   const appFile = p.match(/^\/api\/v1\/apps\/open-fdd\/files(\/.*)$/);
   if (appFile && req.method === "DELETE") {
+    if (!installFiles.has(appFile[1]) && !installApp.files.some((x) => x.path === appFile[1])) return real.textError(res, 400);   // NF 3.10: 400, not 404
     installFiles.delete(appFile[1]);
     installApp.files = installApp.files.filter((x) => x.path !== appFile[1]);
-    return json(res, 200, { success: true });
+    return json(res, 200, {});
   }
   if (appFile && req.method === "GET") {
     if (appFile[1] === "/static/version.json" && failVersionRead) return json(res, 503, { error: "forced verify failure" });
@@ -413,27 +417,34 @@ const server = http.createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) 
       failVersionReadOnNextWrite = false;
     }
     if (!installApp.files.some((x) => x.path === appFile[1])) installApp.files.push({ path: appFile[1] });
-    return json(res, 200, { success: true });
+    return json(res, 200, {});
   }
   if (p === "/api/v1/apps/open-fdd" && req.method === "PATCH") {
-    for (const field of b.updateMask || []) if (field in b) installApp[field] = b[field];
-    return json(res, 200, { success: true });
+    // As NF 3.10: `options` defines the options and keeps the values they had, `configuration` sets values one by one, and a
+    // GET shows a value only inside its option. A client that sends back an empty configuration changes nothing.
+    const values = new Map((installApp.options || []).map((o) => [o.name, o.value]));
+    for (const field of b.updateMask || []) {
+      if (field === "options" && b.options) installApp.options = b.options.map(({ value, ...o }) => ({ ...o, value: values.get(o.name) ?? { string: "" } }));
+      else if (field === "configuration") installApp.options = installApp.options.map((o) => (b.configuration?.[o.name] ? { ...o, value: b.configuration[o.name] } : o));
+      else if (field in b) installApp[field] = b[field];
+    }
+    return json(res, 200, {});
   }
   if (p === "/api/v1/apps/open-fdd/hooks" && req.method === "POST") {
     const i = installApp.hooks.findIndex((h) => h.id === b.id);
     if (i < 0) installApp.hooks.push(b); else installApp.hooks[i] = b;
-    return json(res, 200, { success: true });
+    return json(res, 200, {});
   }
   const appHook = p.match(/^\/api\/v1\/apps\/open-fdd\/hooks\/([^/]+)$/);
   if (appHook && req.method === "DELETE") {
     const id = decodeURIComponent(appHook[1]);
     installApp.hooks = installApp.hooks.filter((h) => h.id !== id);
-    return json(res, 200, { success: true });
+    return json(res, 200, {});
   }
   if (p === "/api/v1/apps/open-fdd/dependencies" && req.method === "PATCH") return json(res, 200, { success: true });
-  if (p === "/api/v1/apps/open-fdd/restart" && req.method === "PATCH") return json(res, 200, { success: true });
+  if (p === "/api/v1/apps/open-fdd/restart" && req.method === "PATCH") return json(res, 200, {});
   if (p === "/" || p === "/api/v1/apps/static/open-fdd") {
-    res.writeHead(301, real.withSecurityHeaders({ Location: APP_PREFIX }));
+    res.writeHead(301, real.withSecurityHeaders({ Location: APP_PREFIX, "Content-Type": "text/plain" }));
     return res.end();
   }
   if (p === `${APP_PREFIX}version.json`) {
@@ -451,7 +462,7 @@ const server = http.createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) 
     }
     return sendStatic(req, res, file, fs.readFileSync(file));
   }
-  if (p === "/api/v1/platform/info") return json(res, 200, real.platformInfo({ real: REAL_NF, version: "mock-3.10", timezone: REAL_NF ? "Etc/UTC" : "" }));
+  if (p === "/api/v1/platform/info") return json(res, 200, real.platformInfo({ real: REAL_NF, version: "mock-3.10", timezone: "Etc/UTC" }));
   if (p === "/api/v1/point/query") {
     // NF: an empty application/grpc 400 for a negative paging argument or a layer it does not have.
     if (Number(b.pageOffset ?? b.page_offset) < 0 || Number(b.pageSize ?? b.page_size) < 0) return real.grpcError(res, 400);
@@ -509,6 +520,7 @@ const server = http.createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) 
     const one = schedules.find((x) => x.uuid === decodeURIComponent(sched[1]));
     return one ? json(res, 200, { schedule: one }) : real.grpcError(res, 404);   // NF: an empty application/grpc 404
   }
+  if (p === "/api/v1/point/layers" && req.method === "GET") return json(res, 200, real.recorded("layers__list"));
   if (p === "/api/v1/equipment/classes") return json(res, 200, real.recorded("equipment__classes"));   // empty list without a page size, total as a string
   if (p === "/api/v1/point/updates/data" && req.method === "GET") {
     const wait = url.searchParams.get("wait") === "true";
@@ -516,7 +528,7 @@ const server = http.createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) 
     return json(res, 200, []);
   }
   // Real NF 3.10: GET /sites lists none until a site is configured, yet its totalCount still counts the model SITE records.
-  if (p === "/api/v1/sites") return json(res, 200, REAL_NF ? { sites: [], totalCount: String(sites.length) } : { sites: sites.map((s) => ({ id: s.id, name: s.dis, latitude: s.lat, longitude: s.lon, timezone: s.tz })) });
+  if (p === "/api/v1/sites") return json(res, 200, REAL_NF ? { sites: [], totalCount: String(sites.length) } : { sites: sites.map((s) => ({ id: s.id, name: s.dis, latitude: s.lat, longitude: s.lon, timezone: s.tz })), totalCount: String(sites.length) });
   if (p === "/api/v1/bacnet/configuration") return json(res, 200, REAL_NF ? real.recorded("bacnet__configuration") : { ...real.recorded("bacnet__configuration"), deviceInstance: 54321, deviceName: "MockNF" });
   if (p === "/api/v1/bacnet/ports") return json(res, 200, REAL_NF ? real.recorded("bacnet__ports") : { ports: [] });
   if (p === "/api/v1/bacnet/local") return json(res, 200, REAL_NF ? real.recorded("bacnet__local_objects") : { objects: [] });

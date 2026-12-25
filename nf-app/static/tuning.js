@@ -748,16 +748,10 @@
     if (host) host.innerHTML = "";
   }
 
-  /** Legacy tab entry (no-op if standalone #tab-tuning is gone). */
-  function render(opts) {
-    if (typeof document === "undefined" || !document.getElementById("tunScope")) return;
-    if (opts && opts.scope) renderInline({ site: opts.scope.site, equip: opts.scope.equip, ruleId: RL().LIMITS_RULE_ID });
-  }
-
   const exported = {
     FIELDS, unitFor, unitLabel, displayRows, buildOverride, bandChartOption,
     sweepFieldsForRule, assessableSweepRoles, buildRuleOverride, resetSweepOverrideForRule, rollbackSweepOverrideForRule,
-    renderInline, render, cancelInline, callHook, effectiveFor,
+    renderInline, cancelInline, callHook, effectiveFor,
     _setTransport: (fn) => { transport = fn; }, _state: () => st,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = exported;

@@ -84,7 +84,7 @@ function readOnlyHttp(http) {
   });
 }
 
-// ---- NF reads (same loader as hooks/sparql.js) ------------------------------------------------------------------------
+// ---- NF reads ------------------------------------------------------------------------
 // the shared pager (lib/paging.js): pageOffset + totalCount or a token, loud on a cap or short read (#1550)
 const queryAll = (http, body) => queryPoints(http, body);
 
@@ -446,7 +446,7 @@ const startArgs = require('./lib/start-hook-args.js');
 const settings = require('./lib/settings.js');
 const siteTz = require('./lib/site-timezone.js');
 
-/** Hook arguments: NF passes the StartHook "args" object; accept the common spots (same as sparql.js). */
+/** Hook arguments: NF passes the StartHook "args" object; accept the common spots. */
 const argsOf = (ctx) => {
   return startArgs.startHookArgs(ctx, { configFallback: true, numberFields: ['days'], booleanFields: ['dense', 'checkData'] });
 };
@@ -470,18 +470,19 @@ function capResult(result) {
 }
 
 /**
- * The active OCC-CALENDAR document per site from fdd.rule_config (a read: SELECT only). {} when Timescale is not
- * configured or not reachable (the charts then use the default calendar). `connect` is injectable for the tests.
+ * The active OCC-CALENDAR document per site, from fdd.rule_config (a read: SELECT only) or the DuckDB site's file. {} when
+ * it cannot be read (the charts then use the default calendar). `connect` is injectable for the tests.
  * @param {any} cfg @param {any} [connect] @param {(m: string) => void} [log]
  */
 async function loadCalendars(cfg, connect, log = () => {}) {
   const out = {};
-  if (!connect && !(cfg && cfg.timescale)) return out;
-  const ts = require('./lib/timescale.js');
+  const store = connect ? null : require('./lib/calendar-store.js').storeOf(cfg);
+  if (!connect && !store && !(cfg && cfg.timescale)) return out;
+  const ts = store || require('./lib/timescale.js');
   let client = null, owned = false;
   try {
     if (connect) client = await connect(cfg);
-    else { client = await ts.connect(cfg.timescale); owned = true; }
+    else if (!store) { client = await ts.connect(cfg.timescale); owned = true; }
     for (const r of await ts.activeRuleConfigs(client, { ruleId: 'OCC-CALENDAR' })) {
       if (r.scope_key === 'site' && r.parameters && !r.parameters.reset && r.parameters.calendar) out[r.site_id] = r.parameters.calendar;
     }

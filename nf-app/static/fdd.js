@@ -1,7 +1,7 @@
 // Rule ↔ point binding for the Open-FDD NF app. Uses fdd-catalog.json (built by
 // scripts/nf/build_rule_catalog.py from sql/fdd/registry.yaml + role_map.json + NF classes).
 // A point fills a role if its NF class is listed for the role, or else it carries every
-// marker of the role. Nothing site-specific: equipment kinds come from equip markers.
+// marker of the role (or of one alt_markers set). Nothing site-specific: equipment kinds come from equip markers.
 // Needs model.js (has, markersOf, idOf). The FDD hook uses the same rules (slice 3).
 
 /**
@@ -49,6 +49,16 @@ function equipKinds(equipRec, catalog) {
 const isWebRole = (role, def) => role.startsWith("web_") || role.startsWith("weather_service_") || !!(def && def.binding_scope === "weather");
 
 /**
+ * 2 when tags carry every marker of the role, 1 for every marker of one alt_markers set, else 0. The role's own markers
+ * win: `heat valve cmd` (alternative) may be a radiant valve next to the box's real `reheat cmd`.
+ */
+/** @param {string[]} tags @param {any} def @returns {number} */
+function markerSetScore(tags, def) {
+  const full = (/** @type {string[]} */ set) => set.length > 0 && set.every((m) => tags.includes(m));
+  return full(def.markers || []) ? 2 : (def.alt_markers || []).some(full) ? 1 : 0;
+}
+
+/**
  * How well point `p` fills role `role` (0 = not at all; higher = better). `equipMarkers` = the owning equip's markers:
  * the role's catalog equip_markers / equip_forbid must fit them (#31), so a VAV discharge temp fills
  * terminal_unit_discharge_air_temperature and never the AHU-side discharge_air_temperature.
@@ -59,8 +69,8 @@ function roleScore(p, role, def, equipMarkers = null) {
   if (!roleFitsEquip(def, equipMarkers)) return 0;
   const tags = p.tags || [];
   if ((def.forbid || []).some((m) => tags.includes(m))) return 0;
-  if (p.cls && def.classes.includes(p.cls)) return 2;
-  return def.markers.length > 0 && def.markers.every((m) => tags.includes(m)) ? 1 : 0;
+  if (p.cls && def.classes.includes(p.cls)) return 3;
+  return markerSetScore(tags, def);
 }
 
 const fillsRole = (p, role, def) => roleScore(p, role, def) > 0;
@@ -77,7 +87,7 @@ const FDD_EXTRA_ROLES = {
 };
 
 /**
- * Points (from `pool`) that fill each role, best match first (class before markers). `equipRec` = the equip the roles
+ * Points (from `pool`) that fill each role, best match first (class, then the role's markers, then alternative markers). `equipRec` = the equip the roles
  * are bound for: its markers gate each role's catalog equip_markers / equip_forbid (#31).
  */
 function bindRoles(roles, pool, catalog, equipRec = null) {
@@ -88,7 +98,8 @@ function bindRoles(roles, pool, catalog, equipRec = null) {
     out[role] = !def ? [] : pool
       .map((p) => [roleScore(p, role, def, equipMarkers), p])
       .filter(([s]) => s > 0)
-      .sort((a, b) => b[0] - a[0] || a[1].name.localeCompare(b[1].name))
+      // plain character order, as core's Python binding: localeCompare depends on the browser and on the hook's locale
+      .sort((a, b) => b[0] - a[0] || (a[1].name < b[1].name ? -1 : a[1].name > b[1].name ? 1 : 0))
       .map(([, p]) => p);
   }
   return out;

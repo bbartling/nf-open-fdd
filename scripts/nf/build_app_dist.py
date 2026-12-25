@@ -35,8 +35,8 @@ RECIPES = ("duckdb", "timescale")
 BADGES = {"duckdb": "DuckDB backend", "timescale": "Timescale backend"}
 PINS = {"duckdb": ("@duckdb/node-api", "2.0.1-r.1"), "timescale": ("pg", "8.23.1")}
 RECIPE_DEPS = {
-    "duckdb": {"@duckdb/node-api": "2.0.1-r.1", "oxigraph": "0.5.13"},
-    "timescale": {"oxigraph": "0.5.13", "pg": "8.23.1"},
+    "duckdb": {"@duckdb/node-api": "2.0.1-r.1"},
+    "timescale": {"pg": "8.23.1"},
 }
 HTML_BADGES = ("static/index.html", "static/chart.html", "static/tree.html")
 
@@ -62,7 +62,6 @@ COMMON_OPTIONS = [
     _opt("latitude", "Site latitude override (otherwise NF Sites, then the modeled site)"),
     _opt("longitude", "Site longitude override"),
     _opt("site", "NF site id, only needed when several sites have coordinates"),
-    _opt("rdfCacheDir", "Optional directory for the rdf hook's persistent Turtle cache (default: .open-fdd-data/rdf-cache under the hook cwd)"),
 ]
 ENGINE_OPTIONS = [
     _opt("engine", "FDD engine: auto | duckdb | timescale. auto uses DuckDB unless Timescale is configured. sqlite and pglite were removed.", "auto"),
@@ -225,7 +224,7 @@ def problems(tree: Path, files: list[str], recipe: str | None = None) -> list[st
     if version.get("engineLabel") != label or version.get("engineLibraryVersion") != PINS[recipe][1]:
         bad.append(f"version.json engine fields are { {k: version.get(k) for k in ('engineLabel', 'engineLibraryVersion')} }")
     for path in files:
-        if "pack-sqlite" in path or "sql.js" in path or path.endswith(".wasm") or "vendor/oxigraph/" in path:
+        if "pack-sqlite" in path or "sql.js" in path or path.endswith(".wasm"):
             bad.append(f"app bundle still ships {path}")
     return bad
 

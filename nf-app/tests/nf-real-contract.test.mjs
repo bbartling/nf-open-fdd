@@ -76,11 +76,11 @@ test("platform/info: real keys and types in both profiles; the real-nf profile i
   for (const m of [real, plain]) {
     const r = await replay(m, "platform__info");
     assert.equal(r.status, 200);
-    assert.deepEqual(problems(r.json, "platform__info", { optional: ["timezone"] }), []);
+    assert.deepEqual(problems(r.json, "platform__info"), []);
+    assert.equal(r.json.timezone, "Etc/UTC", "the container zone, not a site zone");
+    assert.equal(typeof (await replay(m, "sites__list")).json.totalCount, "string");
   }
   assert.equal((await replay(real, "platform__info")).json.version, "3.10.11-6");
-  assert.equal((await replay(real, "platform__info")).json.timezone, "Etc/UTC", "the container zone, not a site zone");
-  assert.equal((await replay(plain, "platform__info")).json.timezone, undefined);
 });
 
 test("sites: real-nf lists none but totalCount still counts the model sites", async () => {
@@ -98,6 +98,10 @@ test("bacnet configuration, ports and local objects have NF's shape", async () =
   assert.deepEqual(problems((await replay(plain, "bacnet__configuration")).json, "bacnet__configuration"), []);
   assert.deepEqual(problems((await replay(real, "bacnet__ports")).json, "bacnet__ports", { optional: ["ip", "virtual"] }), []);
   assert.deepEqual(problems((await replay(real, "bacnet__local_objects")).json, "bacnet__local_objects"), []);
+});
+
+test("point/layers lists NF's layers", async () => {
+  assert.deepEqual((await replay(plain, "layers__list")).json, fx("layers__list").response.body);
 });
 
 test("equipment/classes answers like NF without a page size: an empty list and the total as a string", async () => {
@@ -303,13 +307,13 @@ test("hooks: runs list newest first with string pids, results {} unless include_
 
 test("hooks: every recorded last run has NF's run shape (hook results keyed by group, int64 as strings)", () => {
   const files = fs.readdirSync(FIX).filter((f) => /^hook_runs__.*__last\.json$/.test(f));
-  assert.ok(files.length >= 8);
+  assert.ok(files.length >= 7);
   const base = fx("hook_runs__open-fdd-duckdb__sparql__last").response.body.runs[0];
   for (const f of files) {
     const run = JSON.parse(fs.readFileSync(path.join(FIX, f), "utf8")).response.body.runs[0];
     assert.deepEqual(shapeProblems(run, base, { optional: ["args"], ignore: ["results"] }), [], f);
     assert.equal(typeof run.pid, "string", f);
-    assert.ok(["STATE_SUCCESS", "STATE_FAILED", "STATE_RUNNING", "STATE_ENQUEUED", "STATE_SCHEDULED", "STATE_ABORTED"].includes(run.state), `${f}: ${run.state}`);
+    assert.ok(["STATE_SUCCESS", "STATE_FAILED", "STATE_RUNNING", "STATE_ENQUEUED", "STATE_SCHEDULED", "STATE_ABORTED", "STATE_ERROR"].includes(run.state), `${f}: ${run.state}`);
   }
 });
 

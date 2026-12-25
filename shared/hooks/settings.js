@@ -20,9 +20,9 @@
  *   exporters    string  weather: where the values go besides the hook variables: "bacnet-av" (default when NF's BACnet
  *                        server is present), a comma list or a JSON array, "none" = variables only
  *   timezone     string  IANA zone for the site when the model site has none (fdd occupancy schedule, charts; #1587)
- *   schedule     string  the site's weekly occupancy calendar as JSON, the same document the Overview editor saves on
- *                        Timescale (OCC-CALENDAR): {"timezone","days":{"mon":{"occupied","start","end"},...},"zone_band":{"lo_c","hi_c"}}.
- *                        The only place a DuckDB site stores it. Blank = not set (the NF schedule, then the default). See parseSchedule().
+ *   schedule     string  an optional weekly occupancy calendar as JSON for every site without a saved one; same document
+ *                        as the Overview saves (OCC-CALENDAR): {"timezone","days":{"mon":{"occupied","start","end"},...},"zone_band":{"lo_c","hi_c"}}.
+ *                        Blank = not set (the NF schedule, then the default). See parseSchedule().
  *   assumeSingleFeeder  bool  default on: a VAV with no airRef uses the site's only AHU as run proof (same as RCx).
  *                        false: that VAV is no_run_proof until it has airRef
  *   zoneMinValidShare   number 0..1, default 0.5: SCHED-MOTOR-OFFHRS decides a time step only when at least this share of the

@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/sensor_stats.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/sensor_stats.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 -- Per-point sample statistics (variance, first/last ms) over the window.
 -- Placeholders become checked literals at render; portable SQL over fdd.input_sample.
 WITH {{> sensor_stats_plumbing }}

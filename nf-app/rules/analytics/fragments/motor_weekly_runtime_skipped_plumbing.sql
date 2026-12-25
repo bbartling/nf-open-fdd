@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/fragments/motor_weekly_runtime_skipped_plumbing.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/fragments/motor_weekly_runtime_skipped_plumbing.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 src AS (
   SELECT s.point_key, p.equipment_id, p.role, {ts_ms} AS t
   FROM fdd.input_sample s

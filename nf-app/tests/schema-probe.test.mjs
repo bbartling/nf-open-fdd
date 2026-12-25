@@ -55,12 +55,14 @@ function fakeClient(version, failWith, core = true, shape = null) {
   };
 }
 const sdk = () => { const logs = []; return { logs, logEvent: (m) => logs.push(m) }; };
+/** The public display settings of a config that sets none, on Timescale. */
+const SHOWN = { timescale: true };
 const cfg = { engine: "timescale", timescale: JSON.stringify({ host: "db.internal", user: "u", password: "s3cret-pw" }) };
 
 test("current schema: ok true with installed, required and core_ok only", async () => {
   const s = sdk(), client = fakeClient(ts.SCHEMA_VERSION);
   const r = await handle({ sdk: s, config: cfg, client });
-  assert.deepEqual(r, { ok: true, installed: ts.SCHEMA_VERSION, required: ts.SCHEMA_VERSION, core_ok: true, core_required: ts.CORE_VERSION, ...reported(client.status), ...fields(cfg) });
+  assert.deepEqual(r, { ok: true, installed: ts.SCHEMA_VERSION, required: ts.SCHEMA_VERSION, core_ok: true, core_required: ts.CORE_VERSION, ...reported(client.status), ...fields(cfg), settings: { ...SHOWN, calendars: {} } });
   assert.equal(r.engine, "timescale");
   assert.equal(r.engine_label, "Timescale backend");
   assert.equal(r.engine_build, "Timescale backend");
@@ -72,16 +74,16 @@ test("current schema: ok true with installed, required and core_ok only", async 
 test("schema behind or absent: ok false, installed is the stored version (0 when absent)", async () => {
   const behind = fakeClient(2);
   assert.deepEqual(await handle({ sdk: sdk(), config: cfg, client: behind }),
-    { ok: false, installed: 2, required: ts.SCHEMA_VERSION, core_ok: false, core_required: ts.CORE_VERSION, ...reported(behind.status), ...fields(cfg) });
+    { ok: false, installed: 2, required: ts.SCHEMA_VERSION, core_ok: false, core_required: ts.CORE_VERSION, ...reported(behind.status), ...fields(cfg), settings: SHOWN });
   const absent = fakeClient(null);
   assert.deepEqual(await handle({ sdk: sdk(), config: cfg, client: absent }),
-    { ok: false, installed: 0, required: ts.SCHEMA_VERSION, core_ok: false, core_required: ts.CORE_VERSION, ...reported(absent.status), ...fields(cfg) });
+    { ok: false, installed: 0, required: ts.SCHEMA_VERSION, core_ok: false, core_required: ts.CORE_VERSION, ...reported(absent.status), ...fields(cfg), settings: SHOWN });
 });
 
 test("current version but the core tables / input view are missing: not ok, core_ok false", async () => {
   const client = fakeClient(ts.SCHEMA_VERSION, null, false);
   assert.deepEqual(await handle({ sdk: sdk(), config: cfg, client }),
-    { ok: false, installed: ts.SCHEMA_VERSION, required: ts.SCHEMA_VERSION, core_ok: false, core_required: ts.CORE_VERSION, ...reported(client.status), ...fields(cfg) });
+    { ok: false, installed: ts.SCHEMA_VERSION, required: ts.SCHEMA_VERSION, core_ok: false, core_required: ts.CORE_VERSION, ...reported(client.status), ...fields(cfg), settings: SHOWN });
 });
 
 test("mixed rows with no core_version are not ok, and the probe only reads", async () => {
@@ -129,7 +131,7 @@ test("a database error is redacted in the answer and the log; the transaction is
   assert.ok(!all.includes("s3cret-pw"), "password never leaves the hook");
   assert.ok(!all.includes("db.internal"), "host never leaves the hook");
   assert.deepEqual(Object.keys(await handle({ sdk: sdk(), config: cfg, client: fakeClient(3) })).sort(),
-    ["config_legacy", "config_modern", "core_ok", "core_required", "core_shape", "core_version", "engine", "engine_build", "engine_error", "engine_label", "engine_library", "engine_library_version", "engine_recipe", "installed", "ok", "point_legacy", "point_modern", "required"]);
+    ["config_legacy", "config_modern", "core_ok", "core_required", "core_shape", "core_version", "engine", "engine_build", "engine_error", "engine_label", "engine_library", "engine_library_version", "engine_recipe", "installed", "ok", "point_legacy", "point_modern", "required", "settings"]);
 });
 
 test("an unparsable option is reported without echoing it", async () => {

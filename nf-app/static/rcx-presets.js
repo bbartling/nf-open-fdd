@@ -169,45 +169,6 @@
       .map((m) => ({ month: m, energy: energyByMonth.get(m).sum, dd: ddByMonth.get(m).dd, days: energyByMonth.get(m).days }));
   }
 
-  const VAV_FULL_OPEN = 0.975, VAV_ROGUE_PCT = 95, VAV_ROGUE_MIN_H = 20, VAV_FLOW_TOL = 0.2, VAV_BROKEN_PCT = 25;
-
-  /**
-   * VAV health from bucketed samples (arrays aligned per bucket, null = missing).
-   * Old central matrix: poor comfort = any time outside the band; rogue damper = >= 95 % of
-   * >= 20 h at >= 97.5 % open. Broken box (central left it unknown; here from NF flow + flow sp) =
-   * airflow more than 20 % off its setpoint for >= 25 % of evaluable time.
-   * -> { spanH, comfortPct, openPct, flowErrPct, anyPct, poor, rogue, broken } (null = not evaluable)
-   */
-  function vavHealthStats({ temp = [], lo, hi, damper = [], flow = [], flowSp = [] }, stepSec) {
-    const c = comfortStats(temp, lo, hi);
-    const dm = damper.filter(finite);
-    const open = dm.filter((v) => rcxStats.frac(v) >= VAV_FULL_OPEN).length;
-    let fe = 0, fn = 0, any = 0, tot = 0;
-    const len = Math.max(temp.length, damper.length, flow.length);
-    for (let i = 0; i < len; i++) {
-      const sp = flowSp[i], f = flow[i];
-      let bad = false, seen = false;
-      if (finite(f) && finite(sp) && sp > 0) { fn++; seen = true; if (Math.abs(f - sp) > VAV_FLOW_TOL * sp) { fe++; bad = true; } }
-      const l = Array.isArray(lo) ? lo[i] : lo, h = Array.isArray(hi) ? hi[i] : hi;
-      if (finite(temp[i]) && finite(l) && finite(h)) { seen = true; if (temp[i] < l || temp[i] > h) bad = true; }
-      if (finite(damper[i])) { seen = true; if (rcxStats.frac(damper[i]) >= VAV_FULL_OPEN) bad = true; }
-      if (seen) { tot++; if (bad) any++; }
-    }
-    const spanH = (Math.max(c.n, dm.length, fn) * stepSec) / 3600;
-    const openPct = dm.length ? (open / dm.length) * 100 : null;
-    const flowErrPct = fn ? (fe / fn) * 100 : null;
-    return {
-      spanH, comfortPct: c.n ? ((c.below + c.above) / c.n) * 100 : null, openPct, flowErrPct,
-      anyPct: tot ? (any / tot) * 100 : null,
-      poor: c.n ? c.below + c.above > 0 : null,
-      rogue: openPct == null || spanH < VAV_ROGUE_MIN_H ? null : openPct >= VAV_ROGUE_PCT,
-      broken: flowErrPct == null ? null : flowErrPct >= VAV_BROKEN_PCT,
-    };
-  }
-
-  /** Worst single finding for the donut: broken > rogue > poor > healthy (unknowns count as healthy). */
-  const vavVerdict = (h) => (h.broken ? "Broken box" : h.rogue ? "Rogue damper" : h.poor ? "Poor comfort" : "Healthy");
-
   /** z-score outliers of per-equipment mean (>= 3 equips, |z| >= zCut). */
   function outlierEquipmentIds(points, zCut = 2.5) {
     const means = new Map();
@@ -1027,7 +988,7 @@
 
   globalThis.rcxPresetMath = {
     DEGREE_DAY_BASE_C, COMFORT_LO_C, COMFORT_HI_C, COMFORT_SP_HALF_C, defaultBand, siteBand, spHalfWidth, comfortStats, rankComfort, resetFit, pairSeries, bucketMap, fanOn: rcxFanOn,
-    vavHealthStats, vavVerdict, stuckStats, stuckVerdict, rogueVavRows, vavVerdictLabel, pickRogueZones, ahuFilter, vavBoxNote,
+    stuckStats, stuckVerdict, rogueVavRows, vavVerdictLabel, pickRogueZones, ahuFilter, vavBoxNote,
     ROGUE: { OPEN_PCT: ROGUE_OPEN_PCT, CLOSED_PCT: ROGUE_CLOSED_PCT, SHARE: ROGUE_SHARE, MIN_SAMPLES: ROGUE_MIN_SAMPLES },
     ZONE_BAND: { P_LO: ZONE_P_LO, P_HI: ZONE_P_HI, MIN_ZONES: ZONE_BAND_MIN_ZONES, ROGUE_TOP: ZONE_ROGUE_TOP, ROGUE_MIN_SHARE: ZONE_ROGUE_MIN_SHARE, ROGUE_MIN_EXCESS_C: ZONE_ROGUE_MIN_EXCESS_C },
     dailyMeans, degreeDay, monthlyDegreeDays, isCumulative, dailyEnergy, monthlySum, meterRows, outlierEquipmentIds,

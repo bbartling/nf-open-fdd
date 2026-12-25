@@ -1,0 +1,48 @@
+# Opt-in checks on a real, disposable Normal Framework (#38). Started by hand only, so a pull request (from a fork or not) never
+# sees the secrets. The runner must reach the instance: use a self-hosted runner on its LAN, labelled nf-live.
+# Repository environment "nf-live": secrets NF_LIVE_URL, NF_LIVE_OWNER (user:password), NF_LIVE_VIEWER (bearer token of a read-only
+# API client; NF has no viewer with a password), variables NF_LIVE_SITES and NF_LIVE_ALLOW_HOOK_RUNS.
+name: Real NF
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nf-live
+  cancel-in-progress: false
+
+jobs:
+  live:
+    name: contract, hooks and authorization
+    runs-on: [self-hosted, nf-live]
+    environment: nf-live
+    timeout-minutes: 20
+    env:
+      NF_LIVE_URL: ${{ secrets.NF_LIVE_URL }}
+      NF_LIVE_OWNER: ${{ secrets.NF_LIVE_OWNER }}
+      NF_LIVE_VIEWER: ${{ secrets.NF_LIVE_VIEWER }}
+      NF_LIVE_SITES: ${{ vars.NF_LIVE_SITES }}
+      NF_LIVE_ALLOW_HOOK_RUNS: ${{ vars.NF_LIVE_ALLOW_HOOK_RUNS }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Refuse to run without an instance and both logins
+        run: test -n "$NF_LIVE_URL" && test -n "$NF_LIVE_OWNER" && test -n "$NF_LIVE_VIEWER"
+      - name: Contract, hook and authorization tests
+        run: node --test nf-app/tests/live/nf-live.test.mjs
+      - name: Scrubbed recordings to compare with the committed ones
+        if: always()
+        run: node nf-app/dev/record-nf.mjs nf-recordings
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: nf-recordings
+          path: nf-recordings
+          retention-days: 7

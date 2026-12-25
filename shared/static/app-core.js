@@ -1,6 +1,6 @@
 // Open-FDD dashboard shell, (source: shared/static/app-core.js, copied into nf-app/ by
 // scripts/nf/sync_shared.py). It owns: the top bar (site picker, live pill, theme), the
-// per-tab equip pickers, the tab router, Overview (with its Points section), Charts, BACnet Server and Model & RDF, and the
+// per-tab equip pickers, the tab router, Overview (with its Points section), Charts, BACnet Server and Model, and the
 // live loop. There is no "all devices" choice anywhere: a picker always names one device (or the Weather category).
 // Everything renders from `model` (model.js: Haystack SITE / EQUIPMENT / DEVICE records + point markers and refs), so the
 // same page works on any NF whose points are tagged. The app's own app.js loads after this file, registers its other tabs
@@ -204,7 +204,7 @@ function fillPickers(opts = {}) {
 async function applyScope() {
   if (typeof cancelHistory === "function") cancelHistory();
   ({ cards: points, weather: variables, status: statusPts } = scopedSets());
-  rdf = modelToTurtle(model, rdfBaseOf());   // host-independent subjects, same as the hooks (#1773)
+  ownTags = siteOwnTags(model);
   const tagged = countedTaggedOnSite();
   const site = model.sites.find((s) => idOf(s) === scope.site);
   $("sub").textContent = `${site?.name ?? scope.site} · ${siteEquipIds().length} equips · ${tagged.length} tagged points · ${location.host}`;
@@ -423,13 +423,13 @@ function renderPoints() {
     const ref = weather ? `${WEATHER_LABEL}${p.weatherStationRef ? ` · station @${p.weatherStationRef}` : ""}`
       : p.equipRef ? `equip @${p.equipRef}` : "–";
     const binding = [p.objectId && `${p.objectId}${p.deviceRef ? ` · ${p.deviceRef}` : ""}`, p.bacnet && `serves BACnet ${p.bacnet}`]
-      .filter(Boolean).join("<br>") || "–";
+      .filter(Boolean).map(esc).join("<br>") || "–";
     const ts = p.latest?.ts ? new Date(parseTs(p.latest.ts)).toLocaleTimeString() : "–";
     const g = has(p, "point") ? pointGroup(p) : "\u0000untagged";
     const head = g !== group
       ? `<tr class="grouprow"><td colspan="6">${esc(!has(p, "point") ? "Untagged objects" : weather ? WEATHER_LABEL : names[p.equipRef] || p.equipRef || "Site")}</td></tr>` : "";
     group = g;
-    return `${head}<tr class="pick ${selectedPoints.includes(p.uuid) ? "sel" : ""}" data-uuid="${p.uuid}">
+    return `${head}<tr class="pick ${selectedPoints.includes(p.uuid) ? "sel" : ""}" data-uuid="${esc(p.uuid)}">
       <td>${esc(p.dis)}<div class="sub">${esc(p.cls || p.name)}</div></td>
       <td><div class="tags">${tags || `<span class="sub">untagged</span>`}</div></td>
       <td class="num">${esc(fmtPoint(p))}</td>
@@ -600,17 +600,18 @@ async function renderBacnet() {
   }).join("");
 }
 
-// ---- Model & RDF tab ------------------------------------------------------------------
+// ---- Model tab ------------------------------------------------------------------
 const TREE_COLORS = {
   site: "#b5179e", equip: "#f8961e", device: "#4361ee", sensor: "#43aa8b", sp: "#f9c74f",
   cmd: "#f94144", weather: "#4cc9f0", other: "#577590",
 };
 const REF_KEYS = ["siteRef", "equipRef", "deviceRef", "weatherStationRef"];
-let rdf = { turtle: "", nonStandard: [] };
+/** @type {string[]} */
+let ownTags = [];
 
 function tagChips(p) {
   const refs = REF_KEYS.map((k) => [k, k === "siteRef" ? p.siteRef : p[k]]).filter(([, v]) => v);
-  return p.tags.map((m) => `<span class="tag ${rdf.nonStandard.includes(m) ? "odd" : ""}">${esc(m)}</span>`).join("")
+  return p.tags.map((m) => `<span class="tag ${ownTags.includes(m) ? "odd" : ""}">${esc(m)}</span>`).join("")
     + refs.map(([k, v]) => `<span class="tag ref">${k}:@${esc(v)}</span>`).join("");
 }
 
@@ -689,10 +690,10 @@ function renderModelChecks() {
   const equipIds = new Set(model.equips.map(idOf));
   const deviceIds = new Set(model.devices.map(idOf));
   const stale = tagged.filter((p) => has(p, "his") && (!p.latest?.ts || Date.now() - parseTs(p.latest.ts) > 30 * 60e3));
-  // fault / fdd / timeline markers belong to diagnostic points. They stay in the Turtle and out of this check.
-  const visualOdd = rdf.nonStandard.filter((t) => t !== "fault" && t !== "fdd" && !/timeline/i.test(t));
+  // fault / fdd / timeline markers belong to diagnostic points. They stay out of this check.
+  const visualOdd = ownTags.filter((t) => t !== "fault" && t !== "fdd" && !/timeline/i.test(t));
   const checks = [
-    [visualOdd.length === 0, "tags outside the Haystack libs", visualOdd],
+    [visualOdd.length === 0, "tags neither Haystack nor a rule uses", visualOdd],
     [tagged.every((p) => p.cls || has(p, "weather") || has(p, "spare")), "tagged points without a class",
       tagged.filter((p) => !p.cls && !has(p, "weather") && !has(p, "spare")).map((p) => p.dis)],
     [tagged.every((p) => p.kind !== "Number" || p.units), "Number points without a unit",
@@ -715,12 +716,13 @@ function renderModelChecks() {
   $("modelStats").innerHTML = [
     stat(siteCount, "sites"), stat(equipCount, "equips"), stat(devicesOnSite(model, scope.site).length, "devices"),
     stat(tagged.length, "tagged points"), stat(onSite.length - tagged.length, "untagged objects"),
-    stat(tagSet.size, "distinct markers"), stat(rdf.turtle.split("\n").filter((l) => l.startsWith("local:")).length, "RDF subjects"),
+    stat(tagSet.size, "distinct markers"),
   ].join("");
 }
 
-function renderModel() {
-  $("ttl").textContent = rdf.turtle;
+async function renderModel() {
+  const load = /** @type {any} */ (globalThis).loadCatalog;            // fdd.js; the check works without it
+  ownTags = siteOwnTags(model, load ? await load().catch(() => null) : null);
   // Legend dots are colored through the CSSOM (style attributes are blocked by the CSP).
   $("legend").replaceChildren(...Object.entries(TREE_COLORS).map(([k, c]) => {
     const item = document.createElement("span"), dot = document.createElement("i");
@@ -773,7 +775,34 @@ function download(name, text, type) {
 }
 
 // ---- tabs + live loop -----------------------------------------------------------------
+/** @type {Map<string, Promise<unknown>>} */
+const tabScripts = new Map();
+/** What a tab's script leaves behind. The browser reports "loaded" for an HTML fallback page or a script that threw, too.
+ *  @type {Record<string, () => boolean>} */
+const tabReady = {
+  export: () => typeof ofddExport !== "undefined",
+};
+/** Load the scripts only `tab` uses, once: same-origin <script src>, so the page CSP needs nothing extra. A load that fails, or
+ *  that leaves the tab without what it needs, is retried the next time the tab opens. @param {string} tab */
+function loadTabScripts(tab) {
+  const known = tabScripts.get(tab);
+  if (known) return known;
+  const wanted = /** @type {HTMLScriptElement[]} */ ([...document.querySelectorAll(`script[data-tab-script="${tab}"]`)]);
+  const loading = Promise.all(wanted.map((named) => new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = named.src;
+    const failed = () => { script.remove(); reject(new Error(`could not load ${tab}: open the tab again, or reload the page`)); };
+    script.onload = () => (!tabReady[tab] || tabReady[tab]() ? resolve(undefined) : failed());
+    script.onerror = failed;
+    document.head.append(script);
+  })));
+  tabScripts.set(tab, loading);
+  loading.catch(() => tabScripts.delete(tab));
+  return loading;
+}
+
 function renderTab(name) {
+  if (!model) return;   // a tab clicked before the model is loaded: main() draws the active tab when it is
   const errs = (e) => setLive(false, e.message);
   if (name === "overview") {
     refreshOverviewSparks();
@@ -782,7 +811,7 @@ function renderTab(name) {
   }
   if (name === "charts") renderCharts().catch(errs);
   if (name === "bacnet") renderBacnet().catch((e) => ($("bacHint").textContent = `BACnet server: ${e.message}`));
-  if (name === "model") renderModel();
+  if (name === "model") renderModel().catch(errs);
   if (ofddTabs[name]) {                      // a tab registered by app.js
     try { const r = ofddTabs[name](); if (r && r.catch) r.catch(errs); } catch (e) { errs(e); }
   }
@@ -970,7 +999,6 @@ function wireControls() {
     renderPoints();
     renderPointHistory().catch((e) => setLive(false, e.message));
   };
-  $("dlTtl").onclick = () => download(`${scope.site || "nf"}-haystack.ttl`, rdf.turtle, "text/turtle");
   $("dlJson").onclick = () => download(`${scope.site || "nf"}-haystack.json`, JSON.stringify({
     sites: model.sites, equips: model.equips, devices: model.devices,
     points: model.points.filter((p) => p.tags.length).map((p) => p.rec),

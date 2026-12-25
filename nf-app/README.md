@@ -11,21 +11,21 @@ What it uses from NF and why: [NF_FEATURES.md](../docs/migration/nf-plugin/NF_FE
 | Path | What | Run by |
 |---|---|---|
 | `app.json` | Manifest: application, file map, hook definitions | `scripts/nf/hooks/nf_app_sync.py` / NF MCP |
-| `static/index.html` | UI tabs: Overview · Charts · FDD · RCx · Points · BACnet Server · Export · Model & RDF (+ `chart.html`, `tree.html`) | NF at `/api/v1/apps/static/open-fdd/` |
+| `static/index.html` | UI tabs: Overview · Charts · FDD · RCx · Points · BACnet Server · Export · Model (+ `chart.html`, `tree.html`) | NF at `/api/v1/apps/static/open-fdd/` |
 | `static/nf.js`, `static/paging.js` | **One source** (`shared/`, copied by `scripts/nf/sync_shared.py`). NF access: login (LAN or Normal Online/Clerk), `api()`, live push stream | browser |
-| `static/model.js` | **One source** (`shared/`). Haystack model loader + RDF/Turtle export with time-series refs | browser + FDD hook |
+| `static/model.js` | **One source** (`shared/`). Haystack model loader and marker check | browser + FDD hook |
 | `static/fdd.js`, `fdd-catalog.json` | Rule catalog + role binding (NF class, else Haystack markers); rule title + `rule` badge helpers, the FDD tab's heat-map row selection | browser + FDD hook |
 | `static/rcx.js` | RCx view registry (`tab` rcx/fdd, `fleet`, `headline`), binding, VAV→AHU feed (`airRef`) + the "AHU on" filter, KPI tiles, shared math, **the fault lane** (`rcxWithFaultLane`) | browser |
 | `static/fdd-plots.js` | Per-rule plot (signals + bool fault lane) and the FDD sensor validation chart (worst sensor, four SV lanes: Range, Rate, Spike, Stale) | browser |
 | `static/rcx-overview.js` | weekly runtimes against the occupancy calendar (AHU, plant motors), mechanical cooling binned by OAT, economizer, BAS vs web OAT (an FDD-tab chart); the daily AHU view is registered for analytics only | browser |
 | `static/zone-band.js` (synced from `shared/zone-band.js`; also `hooks/lib/zone-band.js`) | the occupied zone temperature range: SI limits (65-80 F), default (69-75 F), 2 F minimum deadband, clamping/validation and the rule-parameter resolver shared by the Overview slider, `rcx-presets.js`, the fdd hook and the tuning hook. Python twin: `open_fdd/analytics/zone_band.py` |
-| `static/occupancy.js`, `static/occupancy-editor.js` | the site's weekly occupancy calendar (bare-minimum occupied hours per week, same arithmetic as `open_fdd.analytics.occupancy`) and its Overview editor, saved through the `tuning` hook as `OCC-CALENDAR` (Timescale) or read from the `schedule` app option (DuckDB, read only) | browser + hooks |
+| `static/occupancy.js`, `static/occupancy-editor.js` | the site's weekly occupancy calendar (bare-minimum occupied hours per week, same arithmetic as `open_fdd.analytics.occupancy`) and its Overview editor, saved through the `tuning` hook as `OCC-CALENDAR` on both engines | browser + hooks |
 | `static/fdd-view.js` | FDD tab view model: statuses, faults-first order, summary chips, URL state, SI thresholds | browser |
 | `static/rcx-presets.js` | The RCx presets: zones (10th–90th percentile band, comfort), rogue VAVs, VAV positions / reheat temps, scatter plots | browser |
 | `static/export.js` | Export tab: CSV download (date range, point picker, resolution, display/stored units; pure helpers tested in node) | browser |
 | `static/units.js` | SI math / imperial-or-SI display (`ofddUnits`); the header toggle sets `localStorage["openfdd-units"]` | browser + FDD hook |
 | `static/energy.js` | Demand, monthly energy, degree-day baseline, M&V, EUI / peers | browser |
-| `static/app-core.js`, `charts.js`, `theme.js`, `base.css`, `style.css`, `vendor/` | The shared dashboard shell (top bar, tab router, Overview, Charts, Points, BACnet Server, Model & RDF), chart catalog, light/dark themes, CSS base + the app's own rules, vendored ECharts 6.1.0 (ESM). `app.js` adds the other tabs (FDD, RCx, Export) | browser |
+| `static/app-core.js`, `charts.js`, `theme.js`, `base.css`, `style.css`, `vendor/` | The shared dashboard shell (top bar, tab router, Overview, Charts, Points, BACnet Server, Model), chart catalog, light/dark themes, CSS base + the app's own rules, vendored ECharts 6.1.0 (ESM). `app.js` adds the other tabs (FDD, RCx, Export) | browser |
 | `hooks/fdd.js` | Hourly FDD: bind roles, read NF history (5-min grid), run the SQL pack, write result points, optional BACnet AVs | NF Node runtime |
 | `hooks/lib/engines.js` | Runtime SQL engines: `duckdb` (Node `@duckdb/node-api` 2.0.1-r.1, Parquet) and `timescale`. `sqlite` and `pglite` were removed | FDD hook |
 | `hooks/weather.js` | **One source** (`shared/`). Open-Meteo outdoor air every 20 min → global variables (site lat/lon from NF) | NF Node runtime |
@@ -37,7 +37,7 @@ What it uses from NF and why: [NF_FEATURES.md](../docs/migration/nf-plugin/NF_FE
 ## Shared code
 
 The code both the pages and the hooks use has one source under `shared/`: the dashboard shell (`app-core.js`: top bar, equip
-pickers, tab router, Overview, Charts, Points, BACnet Server, Model & RDF, live loop), `charts.js`, `theme.js`,
+pickers, tab router, Overview, Charts, Points, BACnet Server, Model, live loop), `charts.js`, `theme.js`,
 `chart-page.js`, `tree.js`, `base.css`, `nf.js`, `model.js`, `theme-init.js`, `tree.css`, `version.js`, the pager
 `paging.js`, `settings.js`, the weather hook and `shapes.d.ts`. Edit the source and run `python scripts/nf/sync_shared.py`;
 `--check` and `tests/test_shared_sources.py` fail when a copy in `nf-app/` is stale or hand-edited. What stays only in
@@ -51,9 +51,8 @@ is the last 7 days (`DEFAULT_RANGE_PRESET` in `charts.js`).
 ```bash
 node nf-app/dev/mock-nf.mjs                      # http://127.0.0.1:8765/api/v1/apps/static/open-fdd/
 node --test nf-app/tests/*.test.mjs              # unit + parity tests (no NF needed)
-python3 scripts/nf/build_rule_catalog.py         # after editing sql/fdd registry/role map/equipment_kinds.json or roles/openfdd-roles.json
-python3 scripts/nf/build_sql_pack.py             # after editing sql/fdd rules (re-renders + re-translates both packs)
-node scripts/nf/measure_engines.mjs sqlite 1 7   # engine memory/time check
+python3 scripts/take_core.py --core <checkout>   # a new core release: rebuilds the rule pack, the catalog and the other pinned copies
+node scripts/nf/measure_engines.mjs duckdb 1 7   # engine memory/time check
 ```
 
 Window-function stress (opt-in, not in CI): `node nf-app/tests/stress/window-stress.mjs [--procs N] [--equipment 4] [--days 7] [--rounds 2]`
@@ -105,11 +104,11 @@ The whole "API" of the app is these NF hooks (`POST /api/v1/apps/<id>/hooks/<hoo
 
 | Hook | Backend | Mode | Caller | Reads / writes |
 |---|---|---|---|---|
-| `fdd` | both | scheduled hourly (+ run-now) | dashboard (run-now, runs), installer, `export.js`, `rcx.js` | reads NF points + history; writes result points (and `openfdd.fdd_results` with the Timescale engine) |
+| `fdd` | both | scheduled hourly (+ run-now) | dashboard (run-now, runs), installer, `export.js`, `rcx.js` | reads NF points + history; writes result points (and `fdd.rule_result` with the Timescale engine) |
 | `weather` | both | scheduled every 20 min | writes the `*_web` global variables the pages and rules read | one shared source (`shared/hooks/open_meteo_weather.js`); writes 3 global variables; both backends also export them through the `exporters` list (default `bacnet-av`, only when NF's BACnet server is present; app option `bacnetMirror: false` removes it). App option `weather: false` = off: no outbound request, `{skipped, reason: "weather disabled"}`, rules fall back to the local OA sensor ([install reference](../docs/install.md)) |
-| `sparql` | both | on request | the Model & RDF tab and agents (`static/sparql.js` fetches this route) | read-only; `oxigraph` in the Node process |
 | `analytics` | both | on request | agents (`rcx-overview.js` exposes the entry points) | read-only; 6 tools via `args.tool`: `analyze_ahu_weekly_runtime`, `analyze_mechanical_cooling`, `analyze_economizer`, `get_fdd_fault_timeline`, `resolve_equipment_roles`, `explain_missing_rcx_view` |
 | `schema` | Timescale | on request | installer / `doctor` | read-only (`BEGIN TRANSACTION READ ONLY`); reports the Timescale `schema_version` |
+| `tuning` | both | on request | dashboard (occupancy calendar; Tune… on Timescale) | reads and saves, revision-checked: calendars in `fdd.rule_config` or `<parquetDir>/calendars.json` (DuckDB), rule settings in `fdd.rule_config` only |
 | `history` | Timescale | on request | `doctor` and agents (charts read `/api/v1/point/data` directly); agent-only API | read-only; server-side bucketed history from Timescale |
 
 Tables the Timescale backend creates, only when the optional Timescale engine is installed (`timescale/install.sql`; `SCHEMA_VERSION` 3):
@@ -136,7 +135,7 @@ DuckDB (`@duckdb/node-api` `2.0.1-r.1`), server-side, with Parquet history. The 
 (`sql/fdd/duckdb/duckdb_helpers.sql`). If the package does not load, the run stops with
 `DuckDB engine failed to load: …` and does not switch engines. The Timescale build is the other runtime.
 A saved option named `sqlite` or `pglite` fails and names `duckdb`. There is no SQLite or PGlite package and no SQL
-WASM file in the app bundle. SPARQL uses the `oxigraph` npm package in the Node process (both backends).
+WASM file in the app bundle.
 `tests/duckdb-parquet.test.mjs` checks that a second run reads the files.
 
 | App option | Default | Meaning |
@@ -154,7 +153,7 @@ The no-`parquetDir` path (tests) still loads TEMP tables and does not spill.
 ## Rules this app follows
 
 - **Nothing site-specific in code:** sites, equips and points come from NF's Haystack model.
-- **One FDD math:** `sql/fdd` → packs; the SQLite pack must match Postgres on every rule (`engines.test.mjs`).
+- **One FDD math:** the pinned SQL pack runs unchanged on DuckDB and TimescaleDB.
 - **Faults look the same everywhere:** a 0/1 lane at the bottom of the plot (`rcxWithFaultLane`).
 - **Strict CSP:** no inline scripts/styles; all assets self-hosted except the pinned Clerk login script on the portal path.
-- **Light on the box:** NF resamples history; small edges use the SQLite engine; heavy work never runs on the box.
+- **Light on the box:** NF resamples history; heavy work never runs on the box.

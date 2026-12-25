@@ -17,10 +17,10 @@ Issue #1740 (`fdd.feeds`, extra zone and pump roles) is not in this tree. Do not
    `discharge-air-temp-sensor`), `markers`, `kind`, `unit` (so ingest can convert to SI). Prefer a class over bare markers.
    Trend (history) every point to chart or run rules on. Tag spare I/O `spare`.
 5. Verify in the app: FDD tab shows "missing inputs" per equip (roles not bound); RCx lists views that cannot draw;
-   Model and RDF has no dangling references.
+   the Model tab lists no reference that points at nothing.
 
 How NF stores the tags and how to query them from a terminal: `docs/operations/nf/haystack-tagging.md`
 (`scripts/nf/tools/nf_portal_sensors.py --tags ...` prints the model tree and live values).
 
 Never rename points to make them match; fix tags. Binding never reads names (`DATA_CONTRACT.md`).
-Tests (when binding code changes): `node --test nf-app/tests/binding-issues.test.mjs nf-app/tests/rdf.test.mjs`.
+Tests (when binding code changes): `node --test nf-app/tests/binding-issues.test.mjs nf-app/tests/role-binding-parity.test.mjs`.

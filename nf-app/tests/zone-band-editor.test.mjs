@@ -39,7 +39,7 @@ function setup({ units = "si", saved = null } = {}) {
     saves.push(a);
     return { ok: true, calendar: a.overrides.calendar, revision: 5 };
   } };
-  for (const f of ["units.js", "zone-band.js", "occupancy.js", "occupancy-schedule-grid.js", "occupancy-schedule-grid-ui.js", "occupancy-editor.js"]) {
+  for (const f of ["units.js", "zone-band.js", "occupancy.js", "occupancy-editor.js"]) {
     vm.runInContext(readFileSync(new URL(f, dir), "utf8"), ctx, { filename: f });
   }
   return { host, ctx, saves, ZB: ctx.ofddZoneBand };
@@ -104,15 +104,15 @@ test("charts redraw when a handle is released, Save stores the band (degC) in th
   const hi = s.host.find("zbHi");
   drag(hi, 25.5, false); assert.equal(redraws.length, 0, "no chart redraw while dragging");
   hi.fire("change"); assert.equal(redraws.length, 1, "redraw on release");
-  assert.equal(s.host.find("zbSave").disabled, false);
-  s.host.find("zbSave").fire("click");
+  assert.equal(s.host.find("occSave").disabled, false);
+  s.host.find("occSave").fire("click");
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(s.saves.length, 1);
   const a = s.saves[0];
   assert.deepEqual([a.action, a.site, a.scope, a.rule_id], ["save", "S1", "site", "OCC-CALENDAR"]);
   assert.equal(a.overrides.version, 1);
   near(a.overrides.calendar.zone_band.lo_c, s.ZB.DEFAULT_LO_C); near(a.overrides.calendar.zone_band.hi_c, 25.5);
-  assert.match(s.host.find("zbStatus").textContent, /Saved \(revision 5\)/);
+  assert.match(s.host.find("occStatus").textContent, /Saved \(revision 5\)/);
 });
 
 test("a saved band loads, the default button restores 69-75 F, and a bad saved band falls back to the default", async () => {

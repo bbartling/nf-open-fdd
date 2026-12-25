@@ -18,13 +18,13 @@ Normal Framework: the dashboard, the NF hooks, the install bundles and the deplo
 
 | Path | What |
 |---|---|
-| `nf-app/` | The NF app: `app.json`, `static/` UI, `hooks/` (`fdd`, `history`, `weather`, `analytics`, `sparql`, `rdf`, `tuning`), `rules/` (the pinned SQL pack), `dev/mock-nf.mjs`, tests |
+| `nf-app/` | The NF app: `app.json`, `static/` UI, `hooks/` (`fdd`, `history`, `weather`, `analytics`, `tuning`), `rules/` (the pinned SQL pack), `dev/mock-nf.mjs`, tests |
 | `shared/` | Browser code shared by the UI pages (`scripts/nf/sync_shared.py` copies it into `nf-app/static`) |
-| `open_fdd/nf/` | Python NF client and CLI (`open-fdd-nf`) |
+| `open_fdd/nf/` | Pinned copy of core's Python NF client and CLI (`open-fdd-nf`), tested here against the hooks and the mock |
 | `openapi/`, `contract/` | UI API contract and its Node mock |
 | `scripts/nf/` | Install bundle (`build_app_dist.py`), deploy and sync (`hooks/nf_app_sync.py`), read-only NF checks (`tools/`) |
 | `deploy/nf-caddy/` | Optional Caddy front door |
-| `tools/bacnet-scan/`, `tools/rdf-check/` | Read-only BACnet site scanner (run it on a PC), Turtle export checker |
+| `tools/bacnet-scan/` | Read-only BACnet site scanner (run it on a PC) |
 | `docs/` | Install, upgrade, UI guide, NF runbooks (`docs/operations/nf/`) |
 
 ## Install
@@ -59,10 +59,10 @@ CI uses Node 22. Tests that compare the hooks with core sources skip without `.c
 The plugin does not build rules. It ships the SQL pack, the rule catalog, the role files and the analytics SQL from
 one tested core release. To take a new core release:
 
-1. Copy the core's generated files at the new tag into the same paths here.
-2. Set `core.version` and `core.commit` in `core-pin.json`.
-3. Run `python3 scripts/check_core_pin.py --write`, then `python3 scripts/fetch_core.py` and
-   `python3 scripts/check_core_pin.py --against .core`.
+1. Check out the new core tag anywhere, for example `../open-fdd`.
+2. Run `python3 scripts/take_core.py --core ../open-fdd`. It builds every copy from core's own files (it does not read core's
+   `nf-app/`), removes copies core no longer has, and records `core-pin.json`.
+3. Run `python3 scripts/fetch_core.py` and `python3 scripts/check_core_pin.py --against .core`.
 4. Run the tests and note the core version in the CHANGELOG.
 
 A rule fix is made in bbartling/open-fdd, never here.

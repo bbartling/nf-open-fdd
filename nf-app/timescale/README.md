@@ -70,8 +70,8 @@ Stop and delete the container: `docker compose -f nf-app/timescale/test/docker-c
 | Purpose | create / upgrade schema `openfdd`, register or alter the daily job, create the `timescaledb` extension if missing | read NF history, run rules, write results, answer `history` |
 | NF's `data` / `points` / `instances` | `SELECT` (adapter view) | `SELECT` only |
 | Schema `openfdd` | owner / `CREATE` | `USAGE` + `SELECT` on `openfdd.nf_samples`, `SELECT, INSERT, UPDATE` on `openfdd.config`, `EXECUTE` on its functions |
-| Schema `fdd` (the pack's helper SQL) | `CREATE` | `USAGE, CREATE` on schema `fdd` (pre-create it as installer) |
-| Database | `CREATE` | `TEMP` (rules run on TEMP tables) |
+| Schema `fdd` (the pack's helper SQL) | `CREATE` | `USAGE, CREATE` on schema `fdd` (pre-create it as installer), `SELECT` on `fdd.schema_meta` |
+| Database | `CREATE` | `TEMP` (rules run on TEMP tables), never `CREATE` |
 | Other apps' tables | nothing | nothing |
 | `add_job` / `drop_chunks` | job owner; to trim an allowlisted NF table it must own that hypertable (or be superuser) | not needed |
 
@@ -88,8 +88,18 @@ CREATE SCHEMA IF NOT EXISTS fdd;
 GRANT USAGE, CREATE ON SCHEMA fdd TO openfdd_rt;
 GRANT SELECT ON fdd.input_sample TO openfdd_rt;
 GRANT SELECT, INSERT, UPDATE, DELETE ON fdd.point, fdd.rule_result, fdd.rule_config TO openfdd_rt;
+GRANT SELECT ON fdd.schema_meta TO openfdd_rt;
 GRANT TEMP ON DATABASE nf TO openfdd_rt;
 ```
+
+The rule pack's helper functions belong to the role that ran first. Another role can run the rules as long as the functions
+are the ones of the installed release; after an upgrade that changes them, let the owner run once or drop them.
+
+NF returns app options, the `timescale` option included, as plain text to every login that may list apps. Give the app a
+role with only the grants above, never the database owner. Where a hook sees the password in an environment variable, set
+`"passwordEnv": "NAME"` in the option instead of `password`, and the option holds no secret. A variable set on the NF container
+(`docker run -e`, compose `environment`) does **not** reach hooks on NF 3.10, because its process supervisor (s6) starts them with a
+clean environment. The run then says which variable is missing; use `password` on such a box.
 
 Both `openfdd.nf_samples` and `fdd.input_sample` use `WITH (security_invoker = true)` and `openfdd_rt` receives
 `SELECT` only on those views (never `ALL TABLES IN SCHEMA openfdd` or write grants on the views), so `openfdd_rt`
@@ -178,3 +188,15 @@ rules are not assessed. Without the two arrays a role is just an SI conversion b
 `(point_key, ts)` samples collapse with `MAX(value)` before the wide pivot; scratch `history` / `sensor_history` then obey
 `sql/fdd/input_contract.json` `history_grain.duplicate_policy` (`max_per_column` per equipment and timestamp). Long-range chart
 buckets still use `openfdd.history_buckets` / the `history` hook.
+
+## Reading results across app versions
+
+`fdd.rule_result` keys a row by site, equipment, rule, subject, window, `rule_hash` and `config_hash`. A release that changes a
+rule's SQL, or a saved tuning change, gives the same window a second row when it is run again. `created_at` is the time of
+the run. (Up to 5.2.0 it was the end of the window, so two rows of one window could tie.) Take the newest:
+
+```sql
+SELECT DISTINCT ON (site_id, equipment_id, rule_id, subject_key, window_start, window_end) *
+FROM fdd.rule_result
+ORDER BY site_id, equipment_id, rule_id, subject_key, window_start, window_end, created_at DESC;
+```

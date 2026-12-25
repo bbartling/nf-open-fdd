@@ -202,7 +202,7 @@ test("nav order and labels: Overview, Charts, then the rest of the canonical seq
   const CANON = ["overview", "charts", "analytics", "fdd", "bacnet", "export", "model"];
   const LABELS = {
     overview: "Overview", charts: "Charts", analytics: "Analytics", fdd: "Fault detection",
-    bacnet: "Backend server", export: "Export", model: "Model/RDF",
+    bacnet: "Backend server", export: "Export", model: "Model",
   };
   const buttons = [...nav.matchAll(/<button data-tab="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)];
   const ids = buttons.map((m) => m[1]);
@@ -274,8 +274,6 @@ test("model tree links devices by equipRef or point deviceRef and hides diagnost
   assert.doesNotMatch(joined, /SV-RANGE|fault flag|timeline/);
   assert.match(joined, /zone air temp/);
   const fault = m.points.find((p) => p.uuid === "u-FDD-F1");
-  const ttl = ctx.modelToTurtle({ sites: m.sites, equips: m.equips, devices: m.devices, points: m.points }, "urn:nf:");
-  assert.match(ttl.turtle, /SV-RANGE|ruleRef/);
   assert.equal(ctx.isDiagnosticPoint(fault), true);
 });
 
@@ -310,9 +308,7 @@ test("Overview and Model counts are scoped to the selected site and include tree
   ctx.document = els;
   ctx.$ = (id) => els.getElementById(id);
   ctx.assignedModel = m;
-  ctx.rdf = { turtle: "", nonStandard: [] };
-  vm.runInContext('model = assignedModel; scope.site = "site-a"; rdf = assignedModel && rdf;', ctx);
-  ctx.rdf = { turtle: "local:x a hs:Site .\n", nonStandard: [] };
+  vm.runInContext('model = assignedModel; scope.site = "site-a";', ctx);
   vm.runInContext("renderSummary(); renderModelChecks();", ctx);
   const summary = found.get("summary").innerHTML;
   const stats = found.get("modelStats").innerHTML;

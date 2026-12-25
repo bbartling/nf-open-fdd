@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/fragments/economizer_residual_aggregates.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/fragments/economizer_residual_aggregates.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 ranked AS (
   SELECT equipment_id, resid,
          ROW_NUMBER() OVER (PARTITION BY equipment_id ORDER BY resid, t) AS rn,

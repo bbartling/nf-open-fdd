@@ -4,6 +4,11 @@
   "method": "GET",
   "path": "/api/v1/bacnet/local"
  },
+ "note": "first 3 objects only",
+ "optional": [
+  "totalCount"
+ ],
+ "builds": "NF 3.10 builds differ here; seen on 3.10.11-6",
  "response": {
   "status": 200,
   "contentType": "application/json",
@@ -221,6 +226,5 @@
     }
    ]
   }
- },
- "note": "first 3 objects only"
+ }
 }

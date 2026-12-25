@@ -31,7 +31,7 @@ read-only and cannot deploy).
     python3 $S --env $ENV status $M
     python3 $S --env $ENV push   $M [--skip-hooks] [--skip-deps] [--hook fdd]
     python3 $S --env $ENV run    $M                      # scheduled hooks (+ on-request hooks given --arg)
-    python3 $S --env $ENV run    $M --hook sparql --arg query='SELECT * WHERE {?s ?p ?o} LIMIT 1'
+    python3 $S --env $ENV run    $M --hook schema
     python3 $S --env $ENV run    $M --hook fdd --wait 900 | --resume 12345
     python3 $S --env $ENV pull   $M | diff $M
 
@@ -480,7 +480,7 @@ def cmd_status(c: Console, m: dict) -> int:
     print(f"  files={[f['path'] for f in a.get('files', [])]}")
     for h in a.get("hooks", []):
         rt = c.call("GET", f"/api/v1/apps/{app_id}/hooks/{h['id']}/runtimes")
-        runs = c.call("GET", f"/api/v1/apps/{app_id}/hooks/{h['id']}/runs?page_size=5&include_results=true")
+        runs = c.call("GET", f"/api/v1/apps/{app_id}/hooks/{h['id']}/runs?page_size=5&include_results=true&include_logs=true")
         print(f"hook {h['id']}: mode={h.get('mode')} status={h.get('status')} "
               f"schedule={h.get('schedule', {}).get('rrule', '').replace(chr(10), ' ')} "
               f"scheduler_last_run={rt.get('scheduler', {}).get('lastRun')}")
@@ -708,7 +708,7 @@ def save_remote_files(drift: dict, folder: Path) -> list[Path]:
 
 # NF owns or generates these in every app: never removed by push, never reported as leftovers by doctor.
 NF_OWNED_FILES = frozenset({"/app.json", "/static/version.json", "/package-lock.json"})
-NF_OWNED_PREFIXES = ("/hooks-update/", "/node_modules/")
+NF_OWNED_PREFIXES = ("/hooks-update/", "/node_modules/", "/openfdd-parquet/")   # the last: the fdd hook's own history
 SAFE_APP_PATH = re.compile(r"/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*")
 
 
@@ -775,10 +775,17 @@ def leftover_files(c, m: dict, hooks: list[dict] | None = None) -> dict:
     return out
 
 
+def retired_hooks(m: dict, on_box) -> list[str]:
+    """Ids in the manifest's ``retiredHooks`` (hooks an earlier release had) that are among ``on_box`` and not in use again."""
+    return sorted((set(m.get("retiredHooks") or []) - {h["id"] for h in m["hooks"]}) & set(on_box))
+
+
 def hooks_after_push(c, m: dict, skip_hooks: bool = False, only_hooks: list[str] | None = None) -> list[dict]:
     """The app's hook definitions as they will stand after a push: the box's, with the manifest's pushed hooks replaced."""
     current = {h.get("id"): h for h in (c.app(m["application"]["id"]) or {}).get("hooks") or [] if isinstance(h, dict)}
     if not skip_hooks:
+        for hook_id in retired_hooks(m, current) if not only_hooks else []:
+            del current[hook_id]
         current.update({h["id"]: h for h in m["hooks"] if not only_hooks or h["id"] in only_hooks})
     return list(current.values())
 
@@ -907,6 +914,17 @@ def cmd_push(c: Console, m: dict, skip_hooks: bool = False, only_hooks: list[str
     # starts without its packages records a failed run.
     if not skip_deps:
         report_deps(install_deps(c, m, clock, sleep), app_id)
+    stuck: list[str] = []       # retired hooks NF would not delete: the push still finishes, then reports them
+    if not skip_hooks and not only_hooks:      # before their files go
+        for hook_id in retired_hooks(m, [h.get("id") for h in (c.app(app_id) or {}).get("hooks") or []]):
+            try:
+                c.call("DELETE", f"/api/v1/apps/{app_id}/hooks/{urllib.parse.quote(hook_id, safe='')}")
+                print(f"removed retired hook {hook_id}")
+            except SystemExit as e:
+                stuck.append(hook_id)
+                print(f"push: could not remove retired hook {hook_id} ({e}); continuing")
+    if stuck:                   # their files are still in use: keep every leftover, the next push offers them again
+        keep_files = True
     report_leftovers(leftovers, "push", force, keep_files)
     removed = set(remove_leftovers(c, app_id, leftovers_to_remove(leftovers, force, keep_files)))
     # A leftover that was kept stays in the push manifest, so doctor and the next push still know this tool wrote it.
@@ -940,6 +958,10 @@ def cmd_push(c: Console, m: dict, skip_hooks: bool = False, only_hooks: list[str
     # The runtime caches the hook module (and the installed packages); restart so new code is loaded.
     c.call("PATCH", f"/api/v1/apps/{app_id}/restart", {})
     print("restarted app runtimes")
+    if stuck:
+        print(f"push: this version is installed and running, but {len(stuck)} retired hook(s) are still on the box: "
+              f"{', '.join(stuck)}. Run push again to remove them.")
+        return EXIT_FAILED
     return 0
 
 
@@ -1148,11 +1170,18 @@ def replaced_ids(m: dict) -> list[str]:
     return [i for i in dict.fromkeys(m.get("replaces") or []) if i != own]
 
 
+def login_text(c) -> str:
+    """What a successful app listing proves about the login: nothing when NF gives the same answer without one."""
+    if c.probe("/api/v1/apps")[0] == 200:
+        return "NF answers without a login at this address, so the console login was not checked"
+    return "console login accepted (Caddy and NF both let it through)"
+
+
 def preflight(c, m: dict) -> dict:
     """Check auth (raises the clear 401 message), then report this app and its predecessors on the box."""
     apps = {a["id"]: a for a in c.apps()}   # a 401 here carries the which-layer explanation
     app_id = m["application"]["id"]
-    print("preflight: console login accepted")
+    print("preflight: " + login_text(c))
     cur = apps.get(app_id)
     if cur:
         print(f"preflight: {app_id} already installed, version {option_value(cur, 'version') or 'unknown'} "
@@ -1505,7 +1534,9 @@ def cmd_install(c, m: dict, a, clock=time.monotonic, sleep=time.sleep) -> int:
         intended_hooks = {h["id"] for h in m["hooks"] if not a.hooks or h["id"] in a.hooks} if not a.skip_hooks else set()
         new_hooks = intended_hooks - set(old_hooks)
         old_options = prior.get("options", [])
-        old_configuration = prior.get("configuration", {})
+        # NF keeps the values in the app's configuration but shows them only inside each option, never as `configuration`.
+        old_configuration = {**{o["name"]: o["value"] for o in old_options if o.get("name") and o.get("value")},
+                             **(prior.get("configuration") or {})}
     else:
         old_files = old_hooks = old_options = old_configuration = None
         new_paths = new_hooks = set()
@@ -1557,7 +1588,7 @@ def cmd_install(c, m: dict, a, clock=time.monotonic, sleep=time.sleep) -> int:
             c.call("PATCH", f"/api/v1/apps/{app_id}", {"id": app_id, "updateMask": ["configuration"],
                                                            "configuration": old_configuration})
             if not a.skip_hooks:
-                for hook_id in intended_hooks & set(old_hooks):
+                for hook_id in (intended_hooks & set(old_hooks)) | set(retired_hooks(m, old_hooks) if not a.hooks else []):
                     c.call("POST", f"/api/v1/apps/{app_id}/hooks", old_hooks[hook_id])
             c.call("PATCH", f"/api/v1/apps/{app_id}/restart", {})
             if cleanup_failures:
@@ -2011,10 +2042,12 @@ def probe_verdict(got: dict) -> tuple[str, str]:
 # ---- bootstrapping the probe on an app that predates it (#1593)
 
 # What hooks/schema.js needs at run time: itself, the two libs it requires, and static/units.js (required by
-# lib/timescale.js). tests/test_nf_app_install.py checks this list against the real require() graph. The only npm
+# lib/timescale.js), and the core.sql it reads the migration checks from. tests/test_nf_app_install.py checks this list against the real require() graph. The only npm
 # package involved is pg (loaded lazily by lib/timescale.js), which every Timescale install already has.
-PROBE_FILES = ("/hooks/schema.js", "/hooks/lib/engine-build.js", "/hooks/lib/history-dedup.js", "/hooks/lib/settings.js",
-               "/hooks/lib/timescale.js", "/static/engine-build.json", "/static/units.js")
+PROBE_FILES = ("/hooks/schema.js", "/hooks/lib/calendar-store.js", "/hooks/lib/engine-build.js", "/hooks/lib/history-dedup.js",
+               "/hooks/lib/settings.js",
+               "/hooks/lib/timescale.js", "/static/engine-build.json", "/static/occupancy.js", "/static/zone-band.js", "/static/units.js",
+               "/timescale/core.sql")
 PROBE_DEP = "pg"
 PROBE_LEFTOVER = ("The probe files and the `schema` hook were put on the box ahead of the install; nothing else was "
                   "changed (the app keeps its current version, hooks and settings).")
@@ -2123,12 +2156,12 @@ def install_schema_gate(c, m: dict, a, prior: dict | None, app_id: str, environ,
     if not prior or not timescale_selected(prior):
         return "SKIP", "", False
     if not manifest_ships_probe(m):
-        lvl, text = schema_preflight(c, prior, app_id, environ)
+        lvl, text = schema_preflight(c, prior, app_id, environ, required=local_required_schema(m))
         return lvl, text, False
     if has_probe_hook(prior):
         got = probe_run(c, app_id, clock, sleep)
         if got is None:                  # hook there but no usable answer: the explicit DSN path, as before
-            lvl, text = timescale_schema_check(prior, environ)
+            lvl, text = timescale_schema_check(prior, environ, required=local_required_schema(m))
             return lvl, text, False
         want, have = local_required_schema(m), got.get("required")
         if not (isinstance(have, int) and want is not None and have < want):
@@ -2178,10 +2211,10 @@ def push_schema_verdict(c, m: dict, prior: dict, app_id: str, environ=None, cloc
     probe would otherwise approve pushing code that needs a newer schema). Push never bootstraps the probe: an app
     without it, or a probe run with no usable answer, uses the NF_TIMESCALE_PREFLIGHT_DSN path."""
     if not has_probe_hook(prior):
-        return timescale_schema_check(prior, environ)
+        return timescale_schema_check(prior, environ, required=local_required_schema(m))
     got = probe_run(c, app_id, clock, sleep)
     if got is None:
-        return timescale_schema_check(prior, environ)
+        return timescale_schema_check(prior, environ, required=local_required_schema(m))
     lvl, text = probe_verdict(got)
     want, installed = local_required_schema(m), got.get("installed")
     if lvl != "SKIP" and want is not None and isinstance(installed, int) and installed < want:
@@ -2204,8 +2237,9 @@ def schema_preflight(c, app: dict, app_id: str, environ=None, **kw) -> tuple[str
     return timescale_schema_check(app, environ, **kw)
 
 
-def timescale_schema_check(app: dict, environ=None, runner=subprocess.run) -> tuple[str, str]:
-    """Read-only preflight against the configured Timescale database, with no credentials in argv/output."""
+def timescale_schema_check(app: dict, environ=None, runner=subprocess.run, required: int | None = None) -> tuple[str, str]:
+    """Read-only preflight against the configured Timescale database, with no credentials in argv/output. ``required`` is
+    the schema version of this release (local_required_schema)."""
     env = os.environ if environ is None else environ
     engine = str(option_scalar(app, "engine") or "auto").strip().lower()
     raw = option_scalar(app, "timescale")
@@ -2317,9 +2351,11 @@ def timescale_schema_check(app: dict, environ=None, runner=subprocess.run) -> tu
         got = int(vals[-1]) if vals else 0
     except ValueError:
         got = 0
-    if got != 3:
-        return "FAIL", f"Timescale schema version {got}; this release requires 3. Run nf-app/timescale/install.sql as installer/owner"
-    return "PASS", "Timescale schema version 3"
+    if required is None:
+        return "FAIL", f"Timescale schema version {got}, but the version this release requires could not be read from hooks/lib/timescale.js"
+    if got < required:
+        return "FAIL", f"Timescale schema version {got}; this release requires {required}. Run nf-app/timescale/install.sql as installer/owner"
+    return "PASS", f"Timescale schema version {got}"
 
 
 def extra_files_line(c, m: dict) -> tuple[str, str, str]:
@@ -2611,7 +2647,8 @@ def cmd_doctor(c, m: dict, now: datetime.datetime | None = None, environ=None) -
         status = getattr(e, "status", 0)
         line("FAIL", getattr(e, "kind", "") or ("auth" if status in (401, 403) else "console"), str(e))
         return 1
-    line("PASS", "auth", "console login accepted (Caddy and NF both let it through)")
+    login = login_text(c)
+    line("PASS" if "accepted" in login else "SKIP", "auth", login)
     for lvl, what, text in host_health(c):        # report-only: WARN / SKIP never fail doctor (#1615)
         line(lvl, what, text)
     a = apps.get(app_id)
@@ -2645,7 +2682,7 @@ def cmd_doctor(c, m: dict, now: datetime.datetime | None = None, environ=None) -
         line("PASS", "deps", "none declared")
     for h in a.get("hooks", []):
         try:
-            runs = c.call("GET", f"/api/v1/apps/{app_id}/hooks/{h['id']}/runs?page_size=20&include_results=true")
+            runs = c.call("GET", f"/api/v1/apps/{app_id}/hooks/{h['id']}/runs?page_size=20&include_results=true&include_logs=true")
         except SystemExit as e:
             line("WARN", f"hook {h['id']}", f"could not read runs ({e})")
             continue
@@ -2693,7 +2730,7 @@ def cmd_doctor(c, m: dict, now: datetime.datetime | None = None, environ=None) -
     if timescale_selected(a) and manifest_ships_probe(m) and not has_probe_hook(a):
         line("WARN", "timescale schema", "schema probe not installed yet; install will bootstrap it")
     else:
-        schema_lvl, schema_text = schema_preflight(c, a, app_id, environ)
+        schema_lvl, schema_text = schema_preflight(c, a, app_id, environ, required=local_required_schema(m))
         line(schema_lvl, "timescale schema", schema_text or "not selected (DuckDB install, or DuckDB without a Timescale connection)")
     try:
         drift = find_drift(c, m)

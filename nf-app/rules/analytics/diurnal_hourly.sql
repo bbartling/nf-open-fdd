@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/diurnal_hourly.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/diurnal_hourly.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 -- Mean by UTC hour of day per point over the window.
 -- Placeholders become checked literals at render; portable SQL over fdd.input_sample.
 -- UTC hour uses integer ms-of-day arithmetic (portable across engines).

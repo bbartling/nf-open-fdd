@@ -62,7 +62,7 @@ NF site: A, C and D (checklist in [#1567](https://github.com/bbartling/open-fdd/
 
 - `doctor` reports a clean install and the expected engine state.
 - Dashboard and charts load and show current FDD results.
-- RDF export has no dangling references ([data model](modeling.html)).
+- Model checks list no reference that points at nothing.
 - The weather hook has coordinates from its app option or the modeled site.
 
 ## Upgrade, pin and remove
@@ -82,5 +82,5 @@ Results are ordinary NF points. See the [API reference](fdd-data-access.html) fo
 - Keep credentials outside the repository. The optional Caddy front door leaves the Open-FDD dashboard and the read-only GETs it uses open on the LAN, and puts the NF console, app options and every write behind a login
   ([`deploy/nf-caddy`](https://github.com/bbartling/open-fdd/tree/master/deploy/nf-caddy)). Cancelling that login does not open the console.
 - Open-FDD writes only its own result points and weather variables.
-- The UI uses a strict Content Security Policy and local libraries. SPARQL rejects updates and remote `SERVICE`; CSV export escapes formula cells.
+- The UI uses a strict Content Security Policy and local libraries. CSV export escapes formula cells.
 - Report vulnerabilities through GitHub private reporting: [SECURITY.md](https://github.com/bbartling/open-fdd/blob/master/SECURITY.md).

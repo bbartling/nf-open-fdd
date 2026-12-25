@@ -1,4 +1,4 @@
--- GENERATED COPY of sql/analytics/economizer_points.sql by scripts/nf/sync_shared.py: edit the source, then re-run the script.
+-- GENERATED COPY of sql/analytics/economizer_points.sql by scripts/take_core.py: change it in bbartling/open-fdd, then take the new core.
 -- Economizer fan-on grid points with MAT residual and OA fraction.
 WITH {{> economizer_points_plumbing }}
 SELECT equipment_id, t,
