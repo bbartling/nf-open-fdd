@@ -4,7 +4,7 @@ The plugin's app line (`VERSION`, `nf-app/package.json`, tags `vX.Y.Z`). The rul
 [bbartling/open-fdd](https://github.com/bbartling/open-fdd); `core-pin.json` records which core release this plugin ships.
 Entries before 5.1.0 are in the core repository's changelog (the plugin lived there through 5.0.23).
 
-## Unreleased
+## 5.2.1 - 2026-12-24
 
 - **App 5.2.1: fixes from the first run on a real NF.** Results can change on sites with on/off valves, dampers or fans (next line), with several points for one role, or with equipment that has no `siteRef`.
 - **An on/off valve that is fully open now counts as 100 %.** It was read as 1 %, so rules such as VAV-6 and AHU-SIMUL called the equipment healthy. Both engines had it; percent and ratio points were always right.
@@ -28,6 +28,10 @@ Entries before 5.1.0 are in the core repository's changelog (the plugin lived th
 - **Doctor is honest about the login.** On an NF that answers without one it says the login was not checked. The app's own history files are no longer listed as unknown.
 - **Smaller fixes:** a tab clicked before the model is loaded no longer fails, stacked rule charts show the unit beside the axis, the Export note matches the file, the embed zip stamps its files, the live tests ask NF for run logs and accept the three answers that differ on NF 3.10.11-6, and the live recorder no longer keeps an odd Cache-Control or content type.
 - **Smaller install:** 195 KB of files no page loads stay in the repository only; 510 KB of unused test data is deleted.
+- **Core pin: open-fdd v5.2.1 at `163b33ca` (the `v5.2.1` release).** The SQL rules and their hashes are the same as in core 5.2.0.
+
+## 5.2.0 (on `main` of the fork only, not tagged)
+
 - **App 5.2.0, core pin: open-fdd v5.2.0 at `cc3f70dd` (the `v5.2.0` release).** Core is now vendor neutral and no longer contains this app. Twenty rules have faster SQL with the same results, so their rule hashes change; tables, roles and tuning keys do not. **TimescaleDB sites:** `rule_hash` is part of the `fdd.rule_result` key, so re-running a window that 5.1.3 already stored adds a row for those rules next to the old one. The app reads the newest; a query of your own should too (`timescale/README.md`). The TimescaleDB adapter, install SQL, loader and hooks are unchanged: NF's own tables stay behind `timescale/adapter_nf.sql`, and the TimescaleDB job runs them on a real database.
 - **RDF and SPARQL are gone.** The `rdf`, `sparql` and `sparql-data` hooks, the SPARQL panel, the Turtle download and the `oxigraph` package are removed. No rule, chart or export used them: rules bind straight to NF's own points by class and markers, on DuckDB and on TimescaleDB. The Model tab keeps the tree, the checks and the model JSON download. An upgrade removes the three hooks and their files from the box (`retiredHooks` in `app.json`). For RDF, use the optional bindings in [open-fdd](https://github.com/bbartling/open-fdd) core.
 - **The Model tab stops flagging ordinary markers.** `damper`, `pump` or `rtu` counted as non-standard tags because the built-in list was short; a marker the rule catalog uses is now known.
