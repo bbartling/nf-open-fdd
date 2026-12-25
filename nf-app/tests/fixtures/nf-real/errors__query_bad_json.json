@@ -8,6 +8,7 @@
  "response": {
   "status": 400,
   "contentType": "text/plain",
+  "headers": {},
   "body": {
    "$kind": "empty"
   }

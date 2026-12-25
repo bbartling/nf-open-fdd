@@ -604,7 +604,7 @@ async function createDuckDb(pack, opts = {}) {
     },
     /** Raw point ids already stored under parquetDir. Absent when this connection has no Parquet directory. */
     ...(parquet ? {
-      coverage(ids) { return parquet.coverage(cfg.parquetDir, ids); },
+      coverage(ids, equip) { return parquet.coverage(cfg.parquetDir, ids, equip); },
       async windowHistory(equipmentId) {
         if (!loaded) return [];
         return parquet.windowHistory(conn, equipmentId, duckRows);

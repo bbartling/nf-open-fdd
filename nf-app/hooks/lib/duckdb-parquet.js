@@ -244,6 +244,7 @@ async function flushSamples(conn, root, rows, ph = NO_TIMER, conversions = {}) {
       rec.min_ms = Math.min(rec.min_ms, row.ts_ms);
       rec.max_ms = Math.max(rec.max_ms, row.ts_ms);
       if (conversions[row.raw_id]) rec.conv = conversions[row.raw_id];
+      (rec.equips || (rec.equips = {}))[equipOf(row.site_id, row.equipment_id)] = 1;
       doc.points[row.raw_id] = rec;
     }
     saveCheckpoint(root, doc);
@@ -288,22 +289,23 @@ async function viewWindow(conn, root, fromMs, toMs, ph = NO_TIMER, equipmentIds 
   const equipFilter = equipmentIds && equipmentIds.length
     ? ` AND (${weatherKey} OR ${equipKey(siteId, equipmentIds)})`
     : "";
-  // The newest batch wins per (kind, site, point, role, ts). An arg_max aggregate on purpose, not row_number() OVER (...) = 1:
+  // The newest batch wins per (kind, site, equipment, point, role, ts). Equipment is part of the key: one point is stored once per
+  // equipment that uses it (the feeding fan's status under every box), and each keeps its own copy. An arg_max aggregate on purpose, not row_number() OVER (...) = 1:
   // on DuckDB 2.0.1 that window over read_parquet silently dropped rows when the scan ran on several threads (core #1973),
   // and the engine runs uncapped. The struct keeps an explicit NULL value (a derived role found unknown) from losing to an
   // older row. COALESCE(batch_id, ''): arg_max ignores rows whose order key is NULL, so a key whose only row has no batch_id
   // would come back NULL; '' sorts below every real batch id (VARCHAR) and keeps its columns.
   await conn.run(`CREATE OR REPLACE TEMP TABLE openfdd_window AS
     SELECT point_id, r.date AS date, ts_ms, r.value AS value, r.value_text AS value_text, site_id,
-      r.equipment_id AS equipment_id, role, kind, r.unit AS unit, r.batch_id AS batch_id
+      equipment_id, role, kind, r.unit AS unit, r.batch_id AS batch_id
     FROM (
-      SELECT kind, site_id, point_id, role, ts_ms,
+      SELECT kind, site_id, equipment_id, point_id, role, ts_ms,
         arg_max(struct_pack(date := date, value := value, value_text := value_text,
-          equipment_id := equipment_id, unit := unit, batch_id := batch_id), COALESCE(batch_id, '')) AS r
+          unit := unit, batch_id := batch_id), COALESCE(batch_id, '')) AS r
       FROM read_parquet(${sqlStr(glob)}, hive_partitioning = true, union_by_name = true)
       WHERE CAST(date AS VARCHAR) >= ${sqlStr(d0)} AND CAST(date AS VARCHAR) <= ${sqlStr(d1)}
         AND ts_ms >= ${Math.trunc(fromMs)} AND ts_ms < ${Math.trunc(toMs)}
-      GROUP BY kind, site_id, point_id, role, ts_ms
+      GROUP BY kind, site_id, equipment_id, point_id, role, ts_ms
     ) q
     WHERE true${equipFilter}`);
 }
@@ -434,12 +436,21 @@ async function loadWindow(conn, api, pack, input, cfg, helpers) {
   return historyRows + sensorRows;
 }
 
-function coverage(root, pointIds) {
+/** Checkpoint key of the equipment a point was stored under ('' = the site's weather rows). */
+const equipOf = (siteId, equipmentId) => `${siteId || ""}|${equipmentId || ""}`;
+
+/**
+ * What the store holds of each point, or null. With `equip` {siteId, equipId}: null too when the point was never stored under
+ * that equipment. Another box's copy of a shared fan status is not this box's. A checkpoint written before 5.2.2 names no equipment
+ * and counts until its point is written again.
+ */
+function coverage(root, pointIds, equip = null) {
   const points = loadCheckpoint(root).points;
   const out = {};
   for (const id of pointIds || []) {
     const rec = points[String(id)];
-    out[String(id)] = rec ? { min_ms: Number(rec.min_ms), max_ms: Number(rec.max_ms), conv: rec.conv || "" } : null;
+    const mine = !rec || !rec.equips || !equip || rec.equips[equipOf(equip.siteId, equip.equipId)] || rec.equips[equipOf(equip.siteId, "")];
+    out[String(id)] = rec && mine ? { min_ms: Number(rec.min_ms), max_ms: Number(rec.max_ms), conv: rec.conv || "" } : null;
   }
   return out;
 }

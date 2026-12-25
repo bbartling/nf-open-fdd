@@ -6,7 +6,12 @@ Entries before 5.1.0 are in the core repository's changelog (the plugin lived th
 
 ## 5.2.2 - unreleased
 
-- **App 5.2.2: faults come back on TimescaleDB sites.** In 5.2.0 and 5.2.1 a rule that needs the air handler's run proof or the weather could report PASS with 0 hours, because no two devices are polled at the same instant (#49). The core's alignment step now runs after the load on both engines: source timestamps stay, a value from another device is carried forward at most one hour (weather 25 minutes), and rows only another device wrote are dropped. DuckDB sites read 5-minute averages on one grid and were not affected.
+- **App 5.2.2: faults come back on TimescaleDB sites.** In 5.2.0 and 5.2.1 a rule that needs the air handler's run proof or the weather could report PASS with 0 hours, because no two devices are polled at the same instant (#49). The core's alignment step now runs after the load on both engines: source timestamps stay, a value from another device is carried forward at most one hour (weather 25 minutes), and rows only another device wrote are dropped. It also covers devices polled at different rates, such as a box every minute beside an air handler every 5 minutes.
+- **DuckDB: boxes keep the air handler's run proof after the first run.** The fan status is stored once per box that borrows it, but only the last box written could read it back. From the second run on the others lost hours or changed from FAULT to PASS. In 5.2.1 too. No repair step: the next run reads the stored samples correctly, and may read the full window once.
+- **DuckDB: polls a second early or late lose no hours.** Two samples could land in one 5-minute bucket and none in the next, which ended a fault. One empty bucket between two filled ones now takes the value before it. A longer gap stays a gap.
+- **An unknown setpoint is no longer a pass (core).** A setpoint that reports only on change counts for an hour; after that the rule shows less covered time instead of a healthy result.
+- **PID-HUNT-1 judges VAV boxes** on the run proof of their air handler (core). It was not assessed on every box.
+- **Doctor passes on a healthy DuckDB install** when the dashboard once asked the TimescaleDB-only `history` hook.
 - **VAV discharge temperatures are checked by the sensor sweeps again:** SV-RANGE, SV-FLATLINE, SV-SPIKE, SV-STALE and SV-RATE.
 - **A derived role is never bound from a point's tags, and a role's custom markers are required (#48).** A hot-water pressure sensor filled `hot_water_reset_request_count`. Rules and charts share the fix.
 - **Two rules stay away on VAV boxes, on purpose.** Before 5.2.0 VAV-AHU-LEAVE compared a box's discharge sensor with itself, and FCU-HTG-COIL judged boxes as fan coils. Their PASS rows meant nothing.
