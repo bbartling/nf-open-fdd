@@ -31,8 +31,14 @@ function calendarStore(dir) {
     let doc = null;
     try { doc = JSON.parse(text); } catch (e) { /* reported below */ }
     // never treat a damaged file as empty: the next save would overwrite every site's calendar
-    if (!doc || doc.version !== 1 || !doc.sites || typeof doc.sites !== 'object') throw new Error('the saved calendars (calendars.json next to the DuckDB history) cannot be read');
+    if (!doc || doc.version !== 1 || !doc.sites || typeof doc.sites !== 'object' || Array.isArray(doc.sites) || !Object.values(doc.sites).every(Array.isArray)) throw new Error('the saved calendars (calendars.json next to the DuckDB history) cannot be read');
     return doc.sites;
+  }
+
+  /** What a building operator can act on, with the system's own text after it. */
+  function readable(/** @type {any} */ e) {
+    const why = /** @type {Record<string, string>} */ ({ EACCES: 'is read-only for the app', EROFS: 'is read-only for the app', ENOSPC: 'has no space left' })[e && e.code];
+    return why ? Object.assign(new Error(`the folder of the DuckDB history ${why} (${e.code})`), { code: e.code }) : e;
   }
 
   /** Two waiting saves can both see the old lock. Rename takes it for one of them; a fresh lock taken by mistake goes back. */
@@ -49,7 +55,7 @@ function calendarStore(dir) {
     const giveUp = Date.now() + 2 * LOCK_WAIT_MS;
     for (;;) {
       try { fs.closeSync(fs.openSync(lock, 'wx')); break; } catch (e) {
-        if (/** @type {any} */ (e).code !== 'EEXIST') throw e;
+        if (/** @type {any} */ (e).code !== 'EEXIST') throw readable(e);
         let age = 0;
         try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch (gone) { continue; }
         if (age > LOCK_WAIT_MS) { dropStale(lock); continue; }
@@ -57,7 +63,7 @@ function calendarStore(dir) {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
     }
-    try { return work(); } finally { fs.rmSync(lock, { force: true }); }
+    try { return work(); } catch (e) { throw readable(e); } finally { fs.rmSync(lock, { force: true }); }
   }
 
   const own = (/** @type {Record<string, any[]>} */ sites, /** @type {string} */ siteId) => (Object.hasOwn(sites, siteId) ? sites[siteId] : []);
@@ -90,7 +96,7 @@ function calendarStore(dir) {
         }
         const revision = current + 1;
         const next = [...list, { revision, parameters, created_at: new Date().toISOString(), created_by: String(createdBy || 'open-fdd') }].slice(-KEEP);
-        const tmp = `${file}.partial`;
+        const tmp = `${file}.${process.pid}.partial`;
         // fromEntries, not an assignment: a site may be called "__proto__"
         fs.writeFileSync(tmp, JSON.stringify({ version: 1, sites: Object.fromEntries([...Object.entries(sites).filter(([id]) => id !== siteId), [siteId, next]]) }));
         fs.renameSync(tmp, file);

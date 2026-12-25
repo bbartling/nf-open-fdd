@@ -1,7 +1,7 @@
 // The live recorder never writes a name, address, tag, number or credential (#37, #38). No NF needed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { differences, readOnlyRecordings, recording, scrub } from "../dev/nf-live.mjs";
+import { credentials, differences, readOnlyRecordings, recording, scrub } from "../dev/nf-live.mjs";
 
 const SECRETS = ["Example Tower", "ahu-7", "10.1.2.3", "secret-id", "s3cret", "exampleTag", "West Wing", "aaaaaaaa-1111-4222-8333-444444444444",
   // shapes that look like protocol words
@@ -76,4 +76,8 @@ test("answers that differ between NF 3.10 builds are accepted, anything else is 
   const root = known("static__redirect");
   assert.deepEqual(differences({ status: 200, contentType: "text/html" }, root), []);
   assert.equal(differences({ status: 404, contentType: "text/html" }, root).length, 2);
+});
+
+test("a login with a password is Basic, a viewer's token is a bearer token", () => {
+  assert.deepEqual([credentials(""), credentials("a:b"), credentials("token.of.a-client")], ["", "Basic YTpi", "Bearer token.of.a-client"]);
 });

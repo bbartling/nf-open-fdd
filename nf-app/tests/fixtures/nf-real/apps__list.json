@@ -6,7 +6,8 @@
  },
  "note": "files[] trimmed to 5 entries per app",
  "optional": [
-  "defaultValue"
+  "defaultValue",
+  "endTime"
  ],
  "builds": "NF 3.10 builds differ here; seen on 3.10.11-6",
  "response": {

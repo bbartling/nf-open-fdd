@@ -166,8 +166,10 @@ tr.clickable:hover td { background: var(--panel2); }
 .occ-save .btn:disabled { opacity: 0.5; cursor: default; }
 @media (max-width: 720px) {
   .occ-head, .occ-bar { display: none; }
-  .occ-row { grid-template-columns: 1fr 1fr 1fr; }
-  .occ-row > input[type="time"] { order: 1; }        /* day, switch and hours on one line, start and end below */
+  .occ-row { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .occ-row > * { grid-column: span 2; }
+  .occ-row input[type="checkbox"] { width: 24px; height: 24px; }
+  .occ-row > input[type="time"] { order: 1; grid-column: span 3; min-width: 0; }        /* day, switch and hours on one line, start and end below */
 }
 /* 5.0.22 occupied zone temperature range: two overlaid range inputs over an SVG rail (no inline styles, CSP-safe) */
 .zone-band { margin: 0 0 16px; }

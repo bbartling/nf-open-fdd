@@ -10,8 +10,10 @@ const env = process.env;
 export const LIVE = Boolean(env.NF_LIVE_URL);
 const BASE = String(env.NF_LIVE_URL || "").replace(/\/+$/, "");
 const basic = (login) => (login ? `Basic ${Buffer.from(login).toString("base64")}` : "");
-/** Credentials by role. NF_LIVE_OWNER and NF_LIVE_VIEWER are "user:password"; a role without one is "". */
-export const AUTH = { anonymous: "", viewer: basic(env.NF_LIVE_VIEWER), owner: basic(env.NF_LIVE_OWNER) };
+/** "user:password" is Basic, anything else a bearer token. NF has one login with a password, the owner: a viewer is an API client's token. */
+export const credentials = (value) => (!value ? "" : value.includes(":") ? basic(value) : `Bearer ${value}`);
+/** By role, from NF_LIVE_OWNER and NF_LIVE_VIEWER; a role without one is "". */
+export const AUTH = { anonymous: "", viewer: credentials(env.NF_LIVE_VIEWER), owner: credentials(env.NF_LIVE_OWNER) };
 
 /** One request. Errors name the method and the step, never the host, user or body. */
 export async function call(method, route, { auth = "", body, step = method } = {}) {

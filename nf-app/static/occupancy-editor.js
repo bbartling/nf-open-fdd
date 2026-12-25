@@ -21,14 +21,18 @@
   };
   const button = (text, id, more = "") => node("button", text, { type: "button", id, className: `btn${more}` });
   const readOnlyView = () => typeof viewerReadOnly !== "undefined" && viewerReadOnly;
+  const refusedLogin = (e) => /HTTP 40[13]\b/.test(String((e && e.message) || e));    // a login that may read but not start hooks
   const copy = (days) => Object.fromEntries(O().DAYS.map((d) => [d, { ...days[d] }]));
   const hoursText = (h) => `${+h.toFixed(2)} h`;
 
   /** { calendar, source: "saved" | "option" | "default", revision }. The hook answers a login; without one the schema hook's settings do. */
   async function load(site, timezone) {
     const tz = { tz: timezone };
+    let answer = null;
     if (!readOnlyView()) {
-      const answer = await root.ofddTuning.callHook({ action: "get", site, scope: "site", rule_id: O().RULE_ID });
+      try { answer = await root.ofddTuning.callHook({ action: "get", site, scope: "site", rule_id: O().RULE_ID }); } catch (e) { if (!refusedLogin(e)) throw e; }
+    }
+    if (answer) {
       if (!answer.ok) throw new Error(answer.error || "calendar unavailable");
       const source = answer.source === "saved" || answer.source === "option" ? answer.source : "default";
       return { source, revision: answer.active?.site?.revision || 0,
@@ -36,11 +40,11 @@
         calendar: source === "default" ? O().defaultCalendar(timezone) : O().normalizeCalendar(answer.calendar, tz) };
     }
     const shown = await root.ofddPublicSettings;
-    if (!shown) throw new Error("the calendar is not available without a login");
+    if (!shown) throw new Error(readOnlyView() ? "the calendar is not available without a login" : "this login cannot read the calendar");
     const saved = (shown.calendars || {})[site];
-    if (saved) return { source: "saved", revision: 0, calendar: O().normalizeCalendar(saved, tz) };
-    if (shown.schedule) return { source: "option", revision: 0, calendar: O().normalizeCalendar(JSON.parse(shown.schedule), tz) };
-    return { source: "default", revision: 0, calendar: O().defaultCalendar(timezone) };
+    if (saved) return { viewOnly: true, source: "saved", revision: 0, calendar: O().normalizeCalendar(saved, tz) };
+    if (shown.schedule) return { viewOnly: true, source: "option", revision: 0, calendar: O().normalizeCalendar(JSON.parse(shown.schedule), tz) };
+    return { viewOnly: true, source: "default", revision: 0, calendar: O().defaultCalendar(timezone) };
   }
 
   /** A day as a bar from 00:00 to 24:00. The evening before can run into it. Times are in the inputs, so it is hidden from readers. */
@@ -52,12 +56,20 @@
       for (const [k, v] of [["class", cls], ["x", x], ["y", 0], ["width", width], ["height", 10]]) r.setAttribute(k, String(v));
       return r;
     };
-    const draw = (steps) => {
-      const on = [];
-      (steps || []).forEach((step, i) => { if (step.occ) on.push(rect("occ-on", step.min, (steps[i + 1] ? steps[i + 1].min : 1440) - step.min)); });
+    const draw = (ranges) => {
+      const on = ranges.map(([from, to]) => rect("occ-on", from, to - from));
       svg.replaceChildren(rect("occ-off", 0, 1440), ...on, ...[360, 720, 1080].map((min) => rect("occ-tick", min, 2)));
     };
     return { svg, draw };
+  }
+
+  /** Occupied minutes of day i as [from, to]: the end of the evening before, then its own hours. A day with a missing time has none. */
+  function dayRanges(days, i) {
+    const list = O().DAYS, hoursOf = (d) => (d.occupied ? [O().minutesOf(d.start), O().minutesOf(d.end)] : [null, null]);
+    const [s, e] = hoursOf(days[list[i]]), [before, spill] = hoursOf(days[list[(i + 6) % 7]]), out = [];
+    if (before != null && spill && spill <= before) out.push([0, spill]);
+    if (s != null && e != null) out.push([s, e > s ? e : 1440]);
+    return out;
   }
 
   async function render({ site, timezone, onChange }) {
@@ -72,8 +84,8 @@
         const got = await load(site, timezone);
         // a newer render (the user left and came back) owns the shared state: drop this older answer
         if (gen !== generation || states.has(site)) return;
-        const { calendar, source, revision } = got;
-        states.set(site, { calendar, draft: { timezone: calendar.timezone, days: copy(calendar.days) }, source, revision,
+        const { calendar, source, revision, viewOnly = false } = got;
+        states.set(site, { calendar, draft: { timezone: calendar.timezone, days: copy(calendar.days) }, source, revision, viewOnly,
           saved: source === "saved" ? JSON.stringify(calendar) : "", touched: false, error: "", saveError: "", stale: false, busy: false, view: null });
         // only a stored calendar drives the charts; until then they keep the site's NF schedule (or the default)
         if (source === "default") delete root.ofddOccCalendars[site];
@@ -87,7 +99,7 @@
       }
     }
     if (gen !== generation) return;
-    const st = states.get(site), viewOnly = readOnlyView(), DAYS = O().DAYS;
+    const st = states.get(site), viewOnly = readOnlyView() || st.viewOnly, DAYS = O().DAYS;
     const redraw = () => { if (onChange) Promise.resolve(onChange()).catch(() => {}); };
 
     // ---- the week ----
@@ -210,9 +222,8 @@
       const dirty = JSON.stringify(st.calendar) !== st.saved, changed = st.source === "saved" ? dirty : st.touched;
       const isDefault = JSON.stringify(st.calendar.days) === JSON.stringify(O().defaultCalendar().days);
       badge.textContent = isDefault ? "Default schedule" : "Custom schedule";
-      // an invalid draft has no weekly total, and its bars would show the hours from before the edit
+      // the rows and bars show the draft; an invalid one has no weekly total
       hours.textContent = st.error ? "– a week" : `${hoursText(O().occupiedHoursPerWeek(st.calendar))} a week`;
-      const weekly = st.error ? [] : O().calendarSchedule(st.calendar).weekly;
       DAYS.forEach((d, i) => {
         const day = st.draft.days[d], r = rows[d], bad = day.occupied && (O().minutesOf(day.start) == null || O().minutesOf(day.end) == null);
         r.on.checked = day.occupied;
@@ -220,19 +231,19 @@
         for (const f of ["start", "end"]) if (r[f].value !== day[f]) r[f].value = day[f];
         r.on.disabled = viewOnly || st.busy;
         r.start.disabled = r.end.disabled = viewOnly || st.busy || !day.occupied;
-        const next = !bad && day.occupied && O().minutesOf(day.end) <= O().minutesOf(day.start);
+        const next = !bad && day.occupied && O().minutesOf(day.end) > 0 && O().minutesOf(day.end) <= O().minutesOf(day.start);
         r.sum.textContent = !day.occupied ? "Closed" : bad ? "–" : hoursText(O().dayHours(day)) + (next ? ", ends next day" : "");
-        r.bar.draw(weekly[i]);
+        r.bar.draw(dayRanges(st.draft.days, i));
       });
       zone.value = st.draft.timezone;
-      status.className = st.error || st.saveError ? "bad" : "hint";
+      status.className = st.error || (st.saveError && !st.busy) ? "bad" : "hint";
       if (viewOnly) {
         status.textContent = st.source === "default" ? `Read-only view. No calendar is saved: the site's NF schedule applies when it has one, else this default (${defHours} a week).` : "Read-only view";
         for (const b of [save, reset, copyMonday, zbDefault]) b.hidden = true;
         for (const i of [zone, zbLo, zbHi]) i.disabled = true;
         return;
       }
-      status.textContent = st.error ? `Not saved: ${st.error}` : st.saveError || (st.busy ? "Saving…" : changed ? "Unsaved changes" : st.source === "saved" ? `Saved (revision ${st.revision})` : unsaved[st.source]);
+      status.textContent = st.error ? `Not saved: ${st.error}` : (st.busy ? "Saving…" : st.saveError || (changed ? "Unsaved changes" : st.source === "saved" ? `Saved (revision ${st.revision})` : unsaved[st.source]));
       // a failed Save keeps the draft and leaves Save enabled to retry; only an invalid draft disables it
       save.disabled = st.busy || st.stale || !!st.error || (!dirty && !st.saveError);
       for (const i of [zone, reset, copyMonday, zbDefault, zbLo, zbHi]) i.disabled = st.busy;
@@ -253,6 +264,7 @@
         // the same Save would be refused again: this page edits an older revision
         st.stale = e.code === "revision_conflict";
         st.saveError = st.stale ? `Not saved: someone else saved this calendar${e.revision ? ` (revision ${e.revision})` : ""}. Reload the page to see it, then make your change again.`
+          : refusedLogin(e) ? "Not saved: this login can view but not change the calendar (your changes are kept)"
           : `Not saved: ${e.message || e} (your changes are kept; Save to retry)`;
       }
       // the editor on screen may be a newer render of this site (a theme change during Save): refresh that one

@@ -401,7 +401,7 @@ const server = http.createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) 
     if (!installFiles.has(appFile[1]) && !installApp.files.some((x) => x.path === appFile[1])) return real.textError(res, 400);   // NF 3.10: 400, not 404
     installFiles.delete(appFile[1]);
     installApp.files = installApp.files.filter((x) => x.path !== appFile[1]);
-    return json(res, 200, { success: true });
+    return json(res, 200, {});
   }
   if (appFile && req.method === "GET") {
     if (appFile[1] === "/static/version.json" && failVersionRead) return json(res, 503, { error: "forced verify failure" });
@@ -417,7 +417,7 @@ const server = http.createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) 
       failVersionReadOnNextWrite = false;
     }
     if (!installApp.files.some((x) => x.path === appFile[1])) installApp.files.push({ path: appFile[1] });
-    return json(res, 200, { success: true });
+    return json(res, 200, {});
   }
   if (p === "/api/v1/apps/open-fdd" && req.method === "PATCH") {
     // As NF 3.10: `options` defines the options and keeps the values they had, `configuration` sets values one by one, and a
@@ -428,21 +428,21 @@ const server = http.createServer({ maxHeaderSize: 64 * 1024 }, async (req, res) 
       else if (field === "configuration") installApp.options = installApp.options.map((o) => (b.configuration?.[o.name] ? { ...o, value: b.configuration[o.name] } : o));
       else if (field in b) installApp[field] = b[field];
     }
-    return json(res, 200, { success: true });
+    return json(res, 200, {});
   }
   if (p === "/api/v1/apps/open-fdd/hooks" && req.method === "POST") {
     const i = installApp.hooks.findIndex((h) => h.id === b.id);
     if (i < 0) installApp.hooks.push(b); else installApp.hooks[i] = b;
-    return json(res, 200, { success: true });
+    return json(res, 200, {});
   }
   const appHook = p.match(/^\/api\/v1\/apps\/open-fdd\/hooks\/([^/]+)$/);
   if (appHook && req.method === "DELETE") {
     const id = decodeURIComponent(appHook[1]);
     installApp.hooks = installApp.hooks.filter((h) => h.id !== id);
-    return json(res, 200, { success: true });
+    return json(res, 200, {});
   }
   if (p === "/api/v1/apps/open-fdd/dependencies" && req.method === "PATCH") return json(res, 200, { success: true });
-  if (p === "/api/v1/apps/open-fdd/restart" && req.method === "PATCH") return json(res, 200, { success: true });
+  if (p === "/api/v1/apps/open-fdd/restart" && req.method === "PATCH") return json(res, 200, {});
   if (p === "/" || p === "/api/v1/apps/static/open-fdd") {
     res.writeHead(301, real.withSecurityHeaders({ Location: APP_PREFIX, "Content-Type": "text/plain" }));
     return res.end();

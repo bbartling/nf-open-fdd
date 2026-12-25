@@ -2042,11 +2042,12 @@ def probe_verdict(got: dict) -> tuple[str, str]:
 # ---- bootstrapping the probe on an app that predates it (#1593)
 
 # What hooks/schema.js needs at run time: itself, the two libs it requires, and static/units.js (required by
-# lib/timescale.js). tests/test_nf_app_install.py checks this list against the real require() graph. The only npm
+# lib/timescale.js), and the core.sql it reads the migration checks from. tests/test_nf_app_install.py checks this list against the real require() graph. The only npm
 # package involved is pg (loaded lazily by lib/timescale.js), which every Timescale install already has.
 PROBE_FILES = ("/hooks/schema.js", "/hooks/lib/calendar-store.js", "/hooks/lib/engine-build.js", "/hooks/lib/history-dedup.js",
                "/hooks/lib/settings.js",
-               "/hooks/lib/timescale.js", "/static/engine-build.json", "/static/occupancy.js", "/static/zone-band.js", "/static/units.js")
+               "/hooks/lib/timescale.js", "/static/engine-build.json", "/static/occupancy.js", "/static/zone-band.js", "/static/units.js",
+               "/timescale/core.sql")
 PROBE_DEP = "pg"
 PROBE_LEFTOVER = ("The probe files and the `schema` hook were put on the box ahead of the install; nothing else was "
                   "changed (the app keeps its current version, hooks and settings).")

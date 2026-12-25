@@ -18,13 +18,14 @@ class El {
 }
 
 /** hook: (args) => answer of the tuning hook; settings: what a viewer with no login gets. */
-async function open({ hook = () => ({ ok: true, source: "default", active: {} }), settings = null } = {}) {
+async function open({ hook = () => ({ ok: true, source: "default", active: {} }), settings = null, publicSettings = null } = {}) {
   const host = new El("section"), calls = [], redraws = [];
   const ctx = vm.createContext({ console, Date, Math, JSON, Intl, document: {
     getElementById: (id) => (id === "overviewOccupancy" ? host : null), createElement: (t) => new El(t), createElementNS: (_ns, t) => new El(t) } });
   for (const f of ["zone-band.js", "occupancy.js", "schedule.js", "occupancy-editor.js"]) vm.runInContext(readFileSync(new URL(f, dir), "utf8"), ctx, { filename: f });
   ctx.ofddTuning = { callHook: async (a) => { calls.push(a); return hook(a); } };
   if (settings) { ctx.viewerReadOnly = true; ctx.ofddPublicSettings = Promise.resolve(settings); }
+  if (publicSettings) ctx.ofddPublicSettings = Promise.resolve(publicSettings);
   const draw = () => ctx.ofddOccupancyEditor.render({ site: "acme", timezone: "America/New_York", onChange: () => { redraws.push(1); } });
   await draw();
   const $ = (id) => host.all().find((n) => n.id === id);
@@ -71,7 +72,7 @@ test("an invalid day blocks Save only: the other days stay editable, and the mes
   assert.equal(e.status(), "Not saved: Tuesday needs a start and an end time");
   assert.equal(e.$("occSave").disabled, true);
   const lit = () => e.host.all().filter((n) => n.attrs.class === "occ-on").length;
-  assert.deepEqual([e.$("occHours").textContent, lit()], ["– a week", 0], "no total and no bars from before the edit");
+  assert.deepEqual([e.$("occHours").textContent, lit()], ["– a week", 6], "no total, and no bar for the unfinished day");
   await e.set("occEnd-wed", "12:00");
   assert.equal(e.$("occDay-wed").textContent, "5 h");
   assert.equal(e.$("occEnd-wed").disabled, false);
@@ -80,6 +81,9 @@ test("an invalid day blocks Save only: the other days stay editable, and the mes
   await e.set("zbHi", "25");
   await e.$("zbHi").fire("input");
   assert.match(e.status(), /Tuesday/, "moving the temperature range does not hide the error");
+  await e.set("occOn-fri", false);
+  assert.equal(lit(), 5, "the other bars follow their rows meanwhile");
+  await e.set("occOn-fri", true);
   await e.set("occStart-tue", "08:00");
   assert.equal(e.status(), "Unsaved changes");
   assert.deepEqual([e.$("occHours").textContent, lit()], ["52 h a week", 7]);
@@ -132,6 +136,19 @@ test("when someone else saved first, the page says to reload and does not offer 
   await e.set("occEnd-tue", "18:00");
   assert.match(e.status(), /Reload the page/, "another edit does not hide it");
   assert.equal(e.$("occSave").disabled, true);
+});
+
+test("a login that may only read sees the calendar, and a refused Save says why", async () => {
+  const refuse = () => { throw new Error("/api/v1/apps/open-fdd/hooks/tuning → HTTP 401"); };
+  const saved = { timezone: "America/Chicago", days: { mon: { occupied: true, start: "06:00", end: "10:00" } } };
+  const e = await open({ hook: refuse, publicSettings: { calendars: { acme: saved } } });
+  assert.equal(e.$("occEnd-mon").value, "10:00");
+  assert.deepEqual([e.status(), e.$("occSave").hidden, e.$("occEnd-mon").disabled], ["Read-only view", true, true]);
+  const later = await open({ hook: (a) => (a.action === "get" ? { ok: true, source: "default", active: {} } : refuse()) });
+  await later.set("occEnd-mon", "18:00");
+  await later.$("occSave").fire("click");
+  assert.equal(later.status(), "Not saved: this login can view but not change the calendar (your changes are kept)");
+  assert.equal(later.$("occEnd-mon").value, "18:00");
 });
 
 test("a failed Save keeps the edits and can be retried; a failed read edits nothing", async () => {

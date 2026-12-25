@@ -70,11 +70,21 @@ test("many saves waiting on a lock left by a dead process: every one is stored",
 
 test("a damaged file is reported and never overwritten", async () => {
   const config = box(), file = path.join(config.parquetDir, "calendars.json");
-  fs.writeFileSync(file, '{"version":1,"sites":{"S2":');
+  for (const damaged of ['{"version":1,"sites":{"S2":', '{"version":1,"sites":[]}', '{"version":1,"sites":{"S2":null}}']) {
+    fs.writeFileSync(file, damaged);
+    const r = await ask(config, "save", { overrides: doc("12:00") });
+    assert.equal(r.ok, false);
+    assert.match(r.error, /cannot be read/);
+    assert.equal(fs.readFileSync(file, "utf8"), damaged);
+  }
+});
+
+test("a folder the app may not write says so in words", { skip: process.getuid?.() === 0 && "root may write anywhere" }, async () => {
+  const config = box();
+  fs.chmodSync(config.parquetDir, 0o555);
   const r = await ask(config, "save", { overrides: doc("12:00") });
-  assert.equal(r.ok, false);
-  assert.match(r.error, /cannot be read/);
-  assert.equal(fs.readFileSync(file, "utf8"), '{"version":1,"sites":{"S2":');
+  fs.chmodSync(config.parquetDir, 0o755);
+  assert.match(r.error, /the folder of the DuckDB history is read-only for the app \(EACCES\)/);
 });
 
 test("the schedule option is the start until a calendar is saved", async () => {

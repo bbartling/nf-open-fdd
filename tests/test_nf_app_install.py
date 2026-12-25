@@ -764,7 +764,8 @@ PROBE_BODY = {"/hooks/schema.js": "// schema probe\n", "/hooks/lib/calendar-stor
               "/hooks/lib/history-dedup.js": "// history dedup\n", "/hooks/lib/settings.js": "// settings\n",
               "/hooks/lib/timescale.js": "const SCHEMA_VERSION = 3;\n",
               "/static/engine-build.json": '{"id":"timescale","label":"Timescale build","library":"pg","libraryVersion":"8.23.1"}\n',
-              "/static/units.js": "// units\n", "/static/occupancy.js": "// occupancy\n", "/static/zone-band.js": "// band\n"}
+              "/static/units.js": "// units\n", "/static/occupancy.js": "// occupancy\n", "/static/zone-band.js": "// band\n",
+              "/timescale/core.sql": "-- core\n"}
 OK3 = {"ok": True, "installed": 3, "required": 3}
 
 
@@ -858,8 +859,9 @@ def test_probe_files_cover_the_require_graph_of_the_real_hook():
                 todo.append(target if target.suffix else target.with_suffix(".js"))
             else:
                 external.add(req)
-    # engine-build.json is read, not required. @duckdb/node-api is required only when that build's package is probed.
-    assert seen == set(sync.PROBE_FILES) - {"/static/engine-build.json"}, "update PROBE_FILES: the probe needs " + ", ".join(sorted(seen | {"/static/engine-build.json"}))
+    # engine-build.json and core.sql are read, not required. @duckdb/node-api is required only when that build's package is probed.
+    read = {"/static/engine-build.json", "/timescale/core.sql"}
+    assert set(sync.PROBE_FILES) == seen | read, "update PROBE_FILES: the probe needs " + ", ".join(sorted(seen | read))
     assert external <= {"fs", "os", "path", sync.PROBE_DEP, "@duckdb/node-api"}, external
     app = json.loads((root / "app.json").read_text(encoding="utf-8"))
     assert set(sync.PROBE_FILES) <= set(app["files"])
