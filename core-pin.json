@@ -2,7 +2,7 @@
   "core": {
     "repo": "bbartling/open-fdd",
     "version": "5.2.2",
-    "commit": "86d60c71ca54faf2805f01aabd923eff03068905"
+    "commit": "ad8d71bdec9c0c7a726c226ab5600d67fbf7380a"
   },
   "files": {
     "nf-app/rules/analytics/anomaly_series_coverage.sql": "1a75f97903f6978bc8624edb1678be27a79018b6aa3a30ebc349bbbb2ea7acc9",
@@ -64,7 +64,7 @@
     "nf-app/rules/analytics/zone_comfort.sql": "223f4a13580f9b41e7e64acced94cb8f307e9c266b4e75508f5b8da14c171959",
     "nf-app/rules/analytics/zone_percentile_band.sql": "4b07d95a51729967d8b3460ecc68ff3501d5fc66d1d9a8c33730121a6b52dc98",
     "nf-app/rules/analytics/zone_satisfied_fraction.sql": "cf42313dbaaa685371754facaa7beafbbf8e7ad35a7dd36a8fd96f9194266523",
-    "nf-app/rules/pack-postgres.json": "f899d692a51dd32275029a5645ad7d0e304323b0864b234156c851a4611b2c5b",
+    "nf-app/rules/pack-postgres.json": "5ae4dd06c6414afdb7306dad04db0bc93766606f6bb9a16b03b9ae2621822640",
     "nf-app/static/fdd-catalog.json": "d13eb0d52249cc79b6187d886a109c7e1704efc0e28fe931679dcae983427be8",
     "nf-app/static/motor-roles.js": "7aa2e2f1bcee293e2795fbbd6b07ae9df49685392acf097569fc4cb2a6d874d8",
     "nf-app/static/plot-spec-data.js": "824dc35ba7999d474ac7dc2bf285a1feb637d15e14e5ebf3285fb8f1c5083803",
@@ -79,7 +79,7 @@
     "open_fdd/data/legacy_pandas_columns.json": "27ac86b2bd58cca0214dc438e60a848731aeee64922940168398c79d4559a7a6",
     "open_fdd/data/motor_roles.json": "351df4936c4c1b9fb3045396a7d45c0b83e4b54abcd3c9064b3efd598f21c5ee",
     "open_fdd/data/openfdd-roles.json": "4b55c127f682c4423fa8a3e2c2d9c716e4273a54e5cd78bce6d481e3967e4c46",
-    "open_fdd/data/pack-postgres.json": "f899d692a51dd32275029a5645ad7d0e304323b0864b234156c851a4611b2c5b",
+    "open_fdd/data/pack-postgres.json": "5ae4dd06c6414afdb7306dad04db0bc93766606f6bb9a16b03b9ae2621822640",
     "open_fdd/data/palette.json": "0b62e33d733b0b550f4f0442f7fe972effe4da5241f4cce2b165382b3b118427",
     "open_fdd/data/pandas_column_aliases.json": "e0cc92d6736c506a38ee69c14695bd3c0157638f983c350aee67c1fc8155eb11",
     "open_fdd/data/parity_contract.json": "062185016c84e8268ca7563f0b44d20c846ee5778a6c8d8a4cf4691db8ab11e6",
