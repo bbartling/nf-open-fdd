@@ -10,7 +10,7 @@ const {
 const { freshnessAgeMinutes, newestLatest, newestOfHistory, maxOrNull } = require('./fdd-freshness.js');
 const { siPlan } = require('./fdd-si.js');
 const {
-  roleInputs, buildInput, buildSensorInput, siteInputPoint, inputPointForSite, oatMeteoTuningForEquip,
+  roleInputs, preferUsablePoints, conversionsOf, buildInput, buildSensorInput, siteInputPoint, inputPointForSite, oatMeteoTuningForEquip,
 } = require('./fdd-input-build.js');
 const {
   resultKey, resultUuid, sensorResultUuid, timelineUuid, timelineSamples, timelineRecords,
@@ -100,6 +100,7 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
     zone_fraction: /** @type {Record<string, {available: boolean, reason: string, zones: number, unbound: number, skipped: number, unfed: number, ahus: number, band: {lo_c: number, hi_c: number, source: string, revision: number | null}, min_valid_share: number, scopes: any}>} */ ({}),
     // loud-failure bookkeeping (#1550): what was eligible, what was skipped and why, how fresh the input was
     eligible: 0, skipped: [], stale_reasons: {}, failure: null, roles_skipped_by_unit: {}, no_run_proof: 0,
+    no_kind_rules: /** @type {{site: string, equip: string, markers: string}[]} */ ([]),   // equipment no equipment-specific rule covers
     assumed_feeders: 0, airref_hint: '',
     window: { from: new Date(from).toISOString(), to: new Date(to).toISOString(), hours: windowHours },
     source_freshness: { engine: kind, newest_sample: null, age_minutes: null, nf_latest: isoOrNull(newestLatest(model.points)), nf_latest_age_minutes: null } };
@@ -110,6 +111,7 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
   const zoneCache = new Map();               // site + band -> the site zone fraction (one pre-pass per site per run)
   const zoneLogged = new Set();
   const warnedUnits = new Set();
+  const severalLogged = new Set();           // equipment/role pairs already logged as fitting several points
   const parquetDir = kind === 'duckdb' ? parquetDirOf(config) : '';
   const retentionDays = config.parquetRetentionDays == null ? 90 : Number(config.parquetRetentionDays);
   if (kind === 'duckdb') log(`engine duckdb: @duckdb/node-api ${duckdbPin()}, parquet ${parquetDir}, retention ${retentionDays} days`);
@@ -118,10 +120,12 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
         timescale: config.timescale, parquetDir, retentionDays, nowMs: now, phase: timer }
     : config.timescale }));
   try {
-    const tuning = await timer.run('tuning.load', () => loadRoleLimitOverrides({ engine, pack, log, scheduleOption }));
+    const tuning = await timer.run('tuning.load', () => loadRoleLimitOverrides({ engine, pack, log, scheduleOption,
+      calendars: kind === 'duckdb' ? require('./calendar-store.js').calendarStore(parquetDir) : null }));
     summary.role_limits = tuning.summary;
     const correlationRoles = faultCorrelation.rolesFromCatalog(shared.catalog);
     const siteBindings = siteInputPoint(model, shared, pack);
+    const manySites = new Set([...model.equips.map((e) => (e.attrs || {}).siteRef), ...model.points.map((p) => p.siteRef)].filter(Boolean)).size > 1;
     for (const equipRec of model.equips) {
       const equipId = shared.idOf(equipRec);
       if (only && !only.has(equipId)) continue;
@@ -141,6 +145,20 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
       // always names itself: the last `phase start: equip [id]` in the log says which equipment a stall is in
       const equipPhase = timer.begin('equip', { detail: equipId, always: true });
       try {
+        // Equipment ids are unique only within a site: with no siteRef and several sites, two VAV-1s would become one.
+        if (!siteId && manySites) {
+          eligible = true;
+          summary.eligible++;
+          skip('no-site', 'the equipment has no siteRef and the model has several sites: its points cannot be told from another site\'s (add siteRef to the equipment)');
+          log(`${equipId}: skipped, no siteRef on the equipment and more than one site in the model`);
+          continue;
+        }
+        const kinds = shared.equipKinds(equipRec, shared.catalog).filter((k) => k !== 'general');
+        if (!kinds.length) {
+          const tags = String((equipRec.attrs || {}).markers || '').split(',').filter((m) => m && m !== 'equip').join(', ');
+          summary.no_kind_rules.push({ site: siteId, equip: equipId, markers: tags });
+          log(`${equipId}: only the sensor checks run; no rule is written for its equipment tags (${tags || 'none'})`);
+        }
         const bound = shared.equipRules(equipRec, model, shared.catalog).filter((r) => pack.rules[r.rule.id]);
         if (bound.some((r) => [...r.required, ...r.optional].includes('weather_service_air_temperature'))) {
           const localOat = shared.bindRoles(['outdoor_air_intake_temperature'], shared.equipPool(equipRec, model), shared.catalog, equipRec).outdoor_air_intake_temperature[0] || null;
@@ -156,6 +174,12 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
           if (!r.runnable) reasons.set(r.rule.id, r.skipReason || `required roles missing (${r.missing.length ? r.missing.join(', ') : 'no input role is bound'})`);
         }
         let runnable = bound.filter((r) => r.runnable);
+        preferUsablePoints(runnable, shared.catalog, (role, points) => {
+          const said = `${equipId}/${role}`;
+          if (severalLogged.has(said)) return;
+          severalLogged.add(said);
+          log(`${equipId}: ${points.length} points fit role ${role}; using "${points[0].dis || points[0].name}", not ${points.slice(1).map((p) => `"${p.dis || p.name}"`).join(', ')}`);
+        });
         const hadResults = Object.keys(pack.rules).some((id) => model.results.has(resultUuid(key, id)));
         eligible = hadResults || runnable.length > 0;
         if (eligible) summary.eligible++;
@@ -290,11 +314,12 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
             pointEquips.get(b.point_id).add(b.equipment_id);
           }
           const sharesPoint = uuids.some((id) => (pointEquips.get(id) || { size: 0 }).size > 1);
+          const conversions = conversionsOf(roles, si, sweepSensors);
           if (typeof engine.coverage === 'function' && !zsf && !sharesPoint) {
             try {
               const cov = await timer.run('parquet.coverage', () => engine.coverage(uuids), { detail: `${uuids.length} points` });
               const rows = uuids.map((id) => cov[id]);
-              const gap = rows.some((r) => !r || r.min_ms == null || r.min_ms > from);
+              const gap = rows.some((r, i) => !r || r.min_ms == null || r.min_ms > from || r.conv !== conversions[uuids[i]]);
               if (!gap && rows.length) fetchFrom = Math.min(to, Math.min(...rows.map((r) => r.max_ms)) + step * 1000);
             } catch (e) {
               log(`${equipId}: parquet coverage failed (${errText(e)}); reading the full window`);
@@ -316,12 +341,14 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
             sensor_role: role, unit, window_start: from, window_end: to }));
           declaredSweep = input.sweepSeries.length;
           input.pointIds = Object.fromEntries(Object.entries(roles).map(([role, p]) => [role, p.uuid]));
+          input.conversions = conversions;
           input.inputPoint = inputPointForSite(siteBindings, siteId);
           input.siteId = siteId;
           input.equipId = equipId;
           input.window = { from, to };
           const loaded = await timer.run('engine.load', () => engine.load(input));
           loadedRows = typeof loaded === 'number' ? loaded : input.history.length + input.sensorHistory.length;
+          if (loadedRows && occ && typeof engine.occupancy === 'function') await engine.occupancy(equipId, occ.at);   // rows an earlier run stored
           if (fetchFrom > from && typeof engine.windowHistory === 'function') {
             const wide = await timer.run('engine.window_history', () => engine.windowHistory(equipId));
             histByTs = new Map((wide || []).map((row) => [row.ts, row]));
@@ -404,9 +431,9 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
             series_id: sensor.point.uuid, sensor_role: sensor.role, name: sensor.point.dis || sensor.point.name,
           }]));
           if (engine.resultRow && perSensor.length) {
-            for (const sensorRow of perSensor) dbRows.push(engine.resultRow({ runTs: to, equip: equipId, site: siteId,
+            for (const sensorRow of perSensor) dbRows.push(engine.resultRow({ runTs: now, equip: equipId, site: siteId,
               ruleId: r.rule.id, row: sensorRow, windowStart: from, windowEnd: to, ...tuned }));
-            if (row) dbRows.push(engine.resultRow({ runTs: to, equip: equipId, site: siteId, ruleId: r.rule.id,
+            if (row) dbRows.push(engine.resultRow({ runTs: now, equip: equipId, site: siteId, ruleId: r.rule.id,
               row, windowStart: from, windowEnd: to, ...tuned }));
           }
           if (perSensor.length) {
@@ -432,11 +459,11 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
               ...(faultHours != null ? { fault_hours: faultHours } : {}),
               ...(row && row.subject_point_id ? { subject_point_id: row.subject_point_id, shared_point: !!row.shared_point } : {}),
               ...(sensorFaultHours ? { sensor_fault_hours: sensorFaultHours } : {}) });
-            if (engine.resultRow && !perSensor.length) dbRows.push(engine.resultRow({ runTs: to, equip: equipId, site: siteId, ruleId: r.rule.id, row, windowStart: from, windowEnd: to, ...tuned }));
+            if (engine.resultRow && !perSensor.length) dbRows.push(engine.resultRow({ runTs: now, equip: equipId, site: siteId, ruleId: r.rule.id, row, windowStart: from, windowEnd: to, ...tuned }));
           } else if (engine.resultRow && !perSensor.length) {
             // Persist not-assessed (metric NULL, zero coverage, no_run_proof) so a same-window rerun
             // replaces a prior assessed fdd.rule_result row. noProof still overwrites status below.
-            dbRows.push(engine.resultRow({ runTs: to, equip: equipId, site: siteId, ruleId: r.rule.id,
+            dbRows.push(engine.resultRow({ runTs: now, equip: equipId, site: siteId, ruleId: r.rule.id,
               row: row || { equipment_id: equipId, fault_hours: null, covered_hours: null }, windowStart: from, windowEnd: to, ...tuned }));
           }
           if (noProof && out.status === 'not-assessed') {

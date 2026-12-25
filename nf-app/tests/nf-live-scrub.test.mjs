@@ -1,7 +1,7 @@
 // The live recorder never writes a name, address, tag, number or credential (#37, #38). No NF needed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { differences, readOnlyRecordings, recording, scrub } from "../dev/nf-live.mjs";
+import { credentials, differences, readOnlyRecordings, recording, scrub } from "../dev/nf-live.mjs";
 
 const SECRETS = ["Example Tower", "ahu-7", "10.1.2.3", "secret-id", "s3cret", "exampleTag", "West Wing", "aaaaaaaa-1111-4222-8333-444444444444",
   // shapes that look like protocol words
@@ -55,4 +55,29 @@ test("only reads are repeated on a live instance, and an unknown point stays unk
   assert.ok(known.length > 25, String(known.length));
   for (const { id, request } of known) assert.ok(request.method === "GET" || request.path === "/api/v1/point/query", id);
   assert.ok(!known.find((r) => r.id === "point_data__unknown_uuid").request.path.includes("<sim-point-uuid>"));
+});
+
+test("a header or content type is kept only when every word of it is standard", () => {
+  const made = (cacheControl, contentType) => recording({ id: "x", request: {} },
+    { status: 200, contentType, headers: new Headers({ "cache-control": cacheControl }), text: "", body: "" }).response;
+  for (const ok of ["no-store", "public, max-age=3600", "private,no-cache"]) assert.equal(made(ok, "text/plain").headers["cache-control"], ok);
+  for (const odd of ["example-host-01", "no-store, example-host-01", "max-age=example"]) {
+    assert.match(made(odd, "text/plain").headers["cache-control"], /^cache-control-[0-9a-f]{8}$/, odd);
+  }
+  assert.equal(made("no-store", "application/json").contentType, "application/json");
+  assert.match(made("no-store", "application/x-example-host-01").contentType, /^content-type-[0-9a-f]{8}$/);
+});
+
+test("answers that differ between NF 3.10 builds are accepted, anything else is still reported", () => {
+  const known = (id) => readOnlyRecordings().find((r) => r.id === id);
+  const local = known("bacnet__local_objects"), body = { ...local.response.body, totalCount: "3" };
+  assert.deepEqual(differences({ ...local.response, body }, local), []);
+  assert.equal(differences({ ...local.response, body: { totalCount: "3" } }, local).length, 1, "the objects themselves are not optional");
+  const root = known("static__redirect");
+  assert.deepEqual(differences({ status: 200, contentType: "text/html" }, root), []);
+  assert.equal(differences({ status: 404, contentType: "text/html" }, root).length, 2);
+});
+
+test("a login with a password is Basic, a viewer's token is a bearer token", () => {
+  assert.deepEqual([credentials(""), credentials("a:b"), credentials("token.of.a-client")], ["", "Basic YTpi", "Bearer token.of.a-client"]);
 });

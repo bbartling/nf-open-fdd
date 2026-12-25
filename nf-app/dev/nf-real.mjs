@@ -179,7 +179,6 @@ export function platformInfo({ real, version, timezone }) {
   const info = recorded("platform__info");
   if (!real) {
     info.version = version;
-    delete info.timezone;
     for (const r of info.resources) if (r.memory) r.memory.totalBytes = String(4 * 1024 ** 3);
   }
   if (timezone) info.timezone = timezone;

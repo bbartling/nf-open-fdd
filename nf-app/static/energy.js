@@ -207,6 +207,7 @@
   }
 
   // ---- chart options (theme-free) -------------------------------------------------------
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const num1 = (v) => (finite(v) ? (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)) : "–");
   const baseGrid = { left: 58, right: 24, top: 40, bottom: 44 };
 
@@ -251,7 +252,7 @@
     return {
       grid: [{ left: 56, right: "56%", top: 44, bottom: 40 }, { left: "52%", right: 24, top: 44, bottom: 40 }],
       legend: { top: 0 },
-      tooltip: { trigger: "item", formatter: (p) => (Array.isArray(p.value) ? `${label} ${num1(p.value[0])}: ${num1(p.value[1])}` : `${p.name}: ${num1(p.value)}`) },
+      tooltip: { trigger: "item", formatter: (p) => (Array.isArray(p.value) ? `${label} ${num1(p.value[0])}: ${num1(p.value[1])}` : `${esc(p.name)}: ${num1(p.value)}`) },
       xAxis: [{ type: "value", gridIndex: 0, name: `${label} (${dd.unit}, base ${dd.base})`, nameLocation: "middle", nameGap: 26, scale: true },
         { type: "category", gridIndex: 1, data: res.map((r) => r.day.slice(5)), axisLabel: { hideOverlap: true } }],
       yAxis: [{ type: "value", gridIndex: 0, name: "kWh/day", scale: true }, { type: "value", gridIndex: 1, name: "actual − baseline kWh", scale: true }],
@@ -299,7 +300,7 @@
     return {
       grid: { ...baseGrid, left: 62 },
       legend: { top: 0 },
-      tooltip: { trigger: "item", formatter: (p) => `${p.seriesName}: ${label} ${num1(p.value[0])} → ${num1(p.value[1])} kWh` },
+      tooltip: { trigger: "item", formatter: (p) => `${esc(p.seriesName)}: ${label} ${num1(p.value[0])} → ${num1(p.value[1])} kWh` },
       xAxis: { type: "value", name: `${label} (${dd.unit}, base ${dd.base})`, nameLocation: "middle", nameGap: 26, scale: true },
       yAxis: { type: "value", name: "kWh/day", scale: true },
       series: [
@@ -340,7 +341,7 @@
     const med = quantile(vals, 0.5), p90 = quantile(vals, 0.9);
     return {
       grid: { left: 90, right: 40, top: 30, bottom: 36 },
-      tooltip: { trigger: "item", formatter: (p) => `${row.name}: ${num1(row.value)} ${metric.label}` },
+      tooltip: { trigger: "item", formatter: (p) => `${esc(row.name)}: ${num1(row.value)} ${metric.label}` },
       xAxis: { type: "value", name: metric.label, min: 0, max: Math.max(p90, row.value) * 1.15 },
       yAxis: { type: "category", data: [row.name] },
       series: [{ type: "bar", name: row.name, barWidth: 22, data: [row.value],
@@ -386,7 +387,7 @@
     }));
     return {
       grid: { left: 110, top: 16, right: 32, bottom: 70 },
-      tooltip: { trigger: "item", formatter: (p) => `${sites[p.value[1]].name} ${months[p.value[0]]}: ${num1(p.value[2])} ${metric.label}` },
+      tooltip: { trigger: "item", formatter: (p) => `${esc(sites[p.value[1]].name)} ${months[p.value[0]]}: ${num1(p.value[2])} ${metric.label}` },
       xAxis: { type: "category", data: months, splitArea: { show: true } },
       yAxis: { type: "category", data: sites.map((s) => s.name) },
       visualMap: { min: 0, max: Math.max(1, ...data.map((d) => d[2])), calculable: true, orient: "horizontal", left: "center", bottom: 4 },

@@ -138,7 +138,7 @@ test("one NF point bound to two roles keeps both roles at every timestamp (no ar
 test("a sample whose only row has a NULL batch_id keeps its columns (arg_max order key is NULL-safe)", opts, async () => {
   const dir = mkdtempSync(join(tmpdir(), "openfdd-parquet-"));
   try {
-    const uuid = "33333333-3333-3333-3333-333333333333";
+    const uuid = "11111111-1111-1111-1111-111111111111";   // the point input() binds
     const date = new Date(FROM).toISOString().slice(0, 10);
     const pdir = join(dir, "samples", `point_id=${uuid}`, `date=${date}`);
     mkdirSync(pdir, { recursive: true });

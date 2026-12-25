@@ -471,6 +471,14 @@ function appAssumeSingleFeeder(app) {
   return !["false", "0", "no", "off"].includes(String(raw).trim().toLowerCase());
 }
 const siteAssumeSingleFeeder = () => SITE_TZ_SOURCES.assumeSingle !== false;
+/** The app's display options as { options: [{ name, value }] }: the app list, or the schema hook's answer for a viewer with no login. */
+async function readAppRecord(appId) {
+  if (typeof viewerReadOnly !== "undefined" && viewerReadOnly) {
+    const settings = await /** @type {any} */ (globalThis).ofddPublicSettings;
+    return settings ? { options: Object.entries(settings).map(([name, value]) => ({ name, value })) } : null;
+  }
+  return ((await api("/api/v1/apps")).applications || []).find((a) => a.id === appId) || null;
+}
 /** Best-effort read of the non-model zone sources + the weather switch; a failure just leaves that source empty. */
 async function loadSiteTimeZoneSources() {
   const loc = typeof location === "undefined" ? null : location;
@@ -478,11 +486,11 @@ async function loadSiteTimeZoneSources() {
   let appOption = null, weatherOff = false, assumeSingle = true, sites = [];
   // both reads run together, each bounded; a failure or a timeout just leaves that source empty
   const [appsR, sitesR] = await Promise.allSettled([
-    appId ? boundedRead(api("/api/v1/apps")) : Promise.resolve(null),
+    appId ? boundedRead(readAppRecord(appId)) : Promise.resolve(null),
     boundedRead(api("/api/v1/sites?pageSize=100")),
   ]);
   try {
-    const app = appsR.status === "fulfilled" && appsR.value ? (appsR.value.applications || []).find((a) => a.id === appId) : null;
+    const app = appsR.status === "fulfilled" ? appsR.value : null;
     appOption = appTimeZoneOption(app); weatherOff = appWeatherOff(app); assumeSingle = appAssumeSingleFeeder(app);
   } catch { /* malformed: leave empty */ }
   try { sites = sitesR.status === "fulfilled" ? ((sitesR.value || {}).sites || []).filter((s) => s && knownZone(s.timezone)) : []; } catch { sites = []; }
@@ -992,7 +1000,7 @@ const CHARTS = [
       return {
         hint: `${p.dis} · hourly averages, site time`,
         option: {
-          tooltip: { position: "top", formatter: (x) => `${days[x.value[1]]} ${x.value[0]}:00<br><b>${x.value[2]} ${dispUnit(p)}</b>` },
+          tooltip: { position: "top", formatter: (x) => `${days[x.value[1]]} ${x.value[0]}:00<br><b>${x.value[2]} ${esc(dispUnit(p))}</b>` },
           grid: { left: 90, right: 20, top: 10, bottom: 80 },
           xAxis: { type: "category", data: [...Array(24).keys()].map(String), ...axisStyle },
           yAxis: { type: "category", data: days, ...axisStyle },
@@ -1051,7 +1059,7 @@ const CHARTS = [
       return {
         hint: `${t.name} × ${rh.name} · ${windowLabel(s.windowSec)} averages · ringed dot = now`,
         option: {
-          tooltip: { formatter: (x) => `${stamp.format(x.value[3] ?? Date.now())}<br>${fmt(x.value[0])} ${tU} · ${fmt(x.value[1])} %RH`
+          tooltip: { formatter: (x) => `${stamp.format(x.value[3] ?? Date.now())}<br>${fmt(x.value[0])} ${esc(tU)} · ${fmt(x.value[1])} %RH`
               + (/F$/.test(tU) ? `<br>dew point ${fmt(dewPointF(x.value[0], x.value[1]))} °F`
                 : /C$/.test(tU) ? `<br>dew point ${fmt(dewPointC(x.value[0], x.value[1]))} °C` : "") },
           grid: { left: 50, right: 70, top: 20, bottom: 40 },

@@ -1,7 +1,7 @@
 # Opt-in checks on a real, disposable Normal Framework (#38). Started by hand only, so a pull request (from a fork or not) never
 # sees the secrets. The runner must reach the instance: use a self-hosted runner on its LAN, labelled nf-live.
-# Repository environment "nf-live": secrets NF_LIVE_URL, NF_LIVE_OWNER, NF_LIVE_VIEWER (user:password), variables NF_LIVE_SITES
-# and NF_LIVE_ALLOW_HOOK_RUNS.
+# Repository environment "nf-live": secrets NF_LIVE_URL, NF_LIVE_OWNER (user:password), NF_LIVE_VIEWER (bearer token of a read-only
+# API client; NF has no viewer with a password), variables NF_LIVE_SITES and NF_LIVE_ALLOW_HOOK_RUNS.
 name: Real NF
 
 on:

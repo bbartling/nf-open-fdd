@@ -15,9 +15,45 @@
 // core_shape is legacy, modern, mixed or empty). ok is false when the core migration is behind, or when rows are
 // mixed and core_version is still below core_required, so core.sql is not applied over data it would refuse. Never a
 // host, user, password or connection string; a failure carries the error text with the connection redacted.
+//
+// It also returns `settings`, the display settings the page needs and a viewer with no login cannot read from NF's app
+// list (which holds the database connection): time zone, weather switch, single-feeder switch, whether Timescale is set
+// (yes / no), and the occupancy calendar: the `schedule` option and each site's saved calendar. See
+// publicSettings: only checked values of named options leave NF.
 const settings = require('./lib/settings.js');
 const ts = require('./lib/timescale.js');
 const engineBuild = require('./lib/engine-build.js');
+const occupancy = require('../static/occupancy.js');
+const calendarFile = require('./lib/calendar-store.js');
+
+/** The display options a viewer with no login gets. Each is checked first, so text put in the wrong option never leaves NF. */
+function publicSettings(/** @type {any} */ config) {
+  /** @type {Record<string, any>} */
+  const out = { timescale: config.timescale != null && String(config.timescale).trim() !== '' };
+  for (const name of ['weather', 'weatherEnabled', 'assumeSingleFeeder']) {
+    if (/^(true|false|1|0|yes|no|on|off)$/i.test(String(config[name] ?? ''))) out[name] = String(config[name]);
+  }
+  try { if (config.timezone) out.timezone = new Intl.DateTimeFormat('en-US', { timeZone: String(config.timezone) }).resolvedOptions().timeZone; } catch (e) { /* not a zone */ }
+  try {
+    const calendar = settings.parseSchedule(config.schedule, occupancy.normalizeCalendar);
+    if (calendar) out.schedule = JSON.stringify(calendar);
+  } catch (e) { /* not a calendar: the fdd hook logs why */ }
+  return out;
+}
+
+const bySite = (/** @type {any[]} */ rows) => Object.fromEntries(rows.filter((r) => r.parameters && r.parameters.calendar).map((r) => [r.site_id, r.parameters.calendar]));
+
+/** Saved occupancy calendars, { site: calendar }. Best effort: the probe must answer even when the table is missing. */
+async function savedCalendars(/** @type {any} */ client) {
+  await client.query('SAVEPOINT calendars');
+  try {
+    const rows = await ts.activeRuleConfigs(client, { ruleId: occupancy.RULE_ID });
+    return bySite(rows);
+  } catch (e) {
+    await client.query('ROLLBACK TO SAVEPOINT calendars');
+    return {};
+  }
+}
 
 /**
  * @param {{ sdk?: any, config?: any, client?: any, loadDuckdb?: Function }} p
@@ -26,9 +62,12 @@ const engineBuild = require('./lib/engine-build.js');
 async function handle({ sdk, config: rawConfig = {}, client: given, loadDuckdb }) {
   const log = (/** @type {string} */ m) => (sdk && sdk.logEvent ? sdk.logEvent(m) : console.log(m));
   const config = settings.normalizeConfig(rawConfig);
+  const shown = publicSettings(config);
+  const store = calendarFile.storeOf(config);
+  if (store) { try { shown.calendars = bySite(await store.activeRuleConfigs(null)); } catch (e) { /* the fdd hook logs why */ } }
   const done = (/** @type {any} */ result) => {
     const fields = engineBuild.statusFields(loadDuckdb, config);
-    const out = { ...result, ...fields };
+    const out = { ...result, ...fields, settings: shown };
     if (fields.engine_error && !out.error) out.error = fields.engine_error;
     if (fields.engine_error) out.ok = false;
     log(JSON.stringify(out));
@@ -70,6 +109,7 @@ async function handle({ sdk, config: rawConfig = {}, client: given, loadDuckdb }
         point_legacy: status.point_legacy, point_modern: status.point_modern,
         config_legacy: status.config_legacy, config_modern: status.config_modern,
       };
+      if (coreOk) shown.calendars = await savedCalendars(client);
       if (coreBehind && !blocked) {
         body.error = `Timescale schema version ${installed} is current, but fdd.schema_meta core_version is ${reportedCv ?? 'missing'} (0 = table missing); this release requires ${coreRequired}. Run nf-app/timescale/core.sql, adapter_nf.sql and install.sql as installer/owner`;
       }

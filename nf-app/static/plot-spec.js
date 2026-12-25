@@ -97,9 +97,9 @@
     return !(def.equip_forbid || []).some((k) => hasKindMarker(parent, k));
   }
 
-  function markerSetsMatch(tags, def) {
-    const sets = [def.markers || [], ...(def.alt_markers || [])];
-    return sets.some((set) => set.length > 0 && set.every((m) => tags.includes(m)));
+  function markerSetScore(tags, def) {   // fdd.js markerSetScore: the role's own markers before the alternatives
+    const full = (set) => set.length > 0 && set.every((m) => tags.includes(m));
+    return full(def.markers || []) ? 2 : (def.alt_markers || []).some(full) ? 1 : 0;
   }
 
   function roleScore(p, role, def, parent) {
@@ -107,8 +107,8 @@
     if (!parentAllowsRole(def, parent)) return 0;
     const tags = p.tags || [];
     if ((def.forbid || []).some((m) => tags.includes(m))) return 0;
-    if (p.cls && (def.classes || []).includes(p.cls)) return 2;
-    return markerSetsMatch(tags, def) ? 1 : 0;
+    if (p.cls && (def.classes || []).includes(p.cls)) return 3;
+    return markerSetScore(tags, def);
   }
 
   const pointOrder = (a, b) => b[0] - a[0] || cmp(String(a[1].name || ""), String(b[1].name || "")) || cmp(String(a[1].uuid || ""), String(b[1].uuid || ""));
@@ -123,9 +123,12 @@
     return out;
   }
 
+  // a shared sensor lists every equipment it serves in equipRefs (fdd.js equipPool)
+  const servesEquip = (p, eid) => (Array.isArray(p.equipRefs) && p.equipRefs.length > 1 ? p.equipRefs.includes(eid) : p.equipRef === eid);
+
   function equipPool(equipRec, model) {
     const eid = idOf(equipRec), siteRef = attrsOf(equipRec).siteRef;
-    return model.points.filter((p) => has(p, "point") && (!siteRef || p.siteRef === siteRef) && (p.equipRef === eid || has(p, "weather")));
+    return model.points.filter((p) => has(p, "point") && (!siteRef || p.siteRef === siteRef) && (servesEquip(p, eid) || has(p, "weather")));
   }
 
   function markerPoints(selector, equipRec, model) {

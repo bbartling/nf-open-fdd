@@ -1,8 +1,8 @@
 {
   "core": {
     "repo": "bbartling/open-fdd",
-    "version": "5.2.0",
-    "commit": "cc3f70ddde40c8213abc6e8f61952ec961fb8e2f"
+    "version": "5.2.1",
+    "commit": "163b33ca04b2a8b7476dae508ae4439d4883cc0e"
   },
   "files": {
     "nf-app/rules/analytics/anomaly_series_coverage.sql": "1a75f97903f6978bc8624edb1678be27a79018b6aa3a30ebc349bbbb2ea7acc9",
@@ -88,7 +88,7 @@
     "open_fdd/data/plot_spec.schema.json": "73141e4371c43eb29b9271ddb4443d1dfb51c819f1f9e7a2358fbe6e2bb757cb",
     "open_fdd/data/rcx_presets.json": "2ea805276c6fc2ae5e05396c100b56a4657b51b026d9b27d9e0b4a3d7c74c8a0",
     "open_fdd/data/role_map.json": "eb005ee2cc8e95c5b6831b6622e97817b120731f7074db1939b820b373ce1fc6",
-    "open_fdd/data/role_scales.json": "e43e7f5fdc7249d9daddc308f60b4b60649b181fc56e90c8633edc695a542772",
+    "open_fdd/data/role_scales.json": "0a3f07da6903ff122ed78fcafc98e06ab2b6b08def0531b617c62ec8767da1bb",
     "open_fdd/data/rule_authored_sql.json": "ae6424d5ad18f1c4abf0407d95250dd4f98174bf53bbbbd47186d8eb5a08a77e",
     "open_fdd/data/rule_skip_predicates.json": "a354d99d401231944d28a2c6585530388935d9c58f3303b5cf65d2041f504edc",
     "open_fdd/data/runtime_defaults.json": "293b8d08620e579313b2f28256b7f1f3329ef95417c058700ae2930d34bcd80c",
@@ -100,12 +100,12 @@
     "open_fdd/data/tuning_catalog.json": "e4254773d851d823886e778b41661185799e797c1e2fa6a3de8ab5dc3eecb2b6",
     "open_fdd/data/unit_factors.json": "dd5c92eb0dd1e11b53722fc6286bd713e881d6b0b5a0fd7c1c3280cef34fb75f",
     "open_fdd/data/units.json": "883e0d854d523565c65a5bc4630d3d7a812763dcfc6753cc011ed2b880ebd36d",
-    "open_fdd/nf/__init__.py": "338b0d1836701ebdd66802169a73587c38cf76e8d5663541049ad3d1090da040",
+    "open_fdd/nf/__init__.py": "4ac333db609c858ac117d82f3f5c8946e68a2d3d7c01c35204d3ad15e565d927",
     "open_fdd/nf/analytics.py": "0509d6ab7a2fff3cfa658915e86231a3a13c94144e502909e18a64ab78bf6e1f",
     "open_fdd/nf/cli.py": "30f8a918a8329697427f0a4763ca9e694da918278dbbc4f2b74e6a428ed1fd17",
     "open_fdd/nf/client.py": "6c9bd720bbbc04296eaf7bd25349a8d5eec8cfacd3854280b9074a4e7d045218",
     "open_fdd/nf/device_folder.py": "2846fb6bc1bd7656797afe0710bfc3dc3a1de86ba5dabb82d88a540a69b72415",
-    "open_fdd/nf/export.py": "b5e1b43c64c98d409d6ae03ddb3f2b266260cc8197a1cb718e823f0e6e61b355",
+    "open_fdd/nf/export.py": "7d658a9b4366e0826dc3ef3e476941055292a9ab5d599c4127a7203f1e7df975",
     "open_fdd/nf/model.py": "1e26b44e8fd604441c6ec10d63a3682318843a0c3e1292504714ccd7ea4a8160",
     "open_fdd/nf/report.py": "9f606d3ef924e369ca9a8ba09c5344c2c7eaf1400c845c06e2d6f7b910d3d448",
     "open_fdd/nf/rules.py": "2b8ca68b3c7bd939bdbe52a624d80f2e051a6036750407ad488dc5c246704944",

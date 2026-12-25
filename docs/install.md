@@ -263,7 +263,7 @@ Between steps 2 and 5 both apps run and write the same weather labels, so finish
 
 ## Hooks
 
-The app schedules `fdd` hourly and `weather` every 20 minutes. The other hooks (`analytics`, ...) run on request; the Timescale-only ones are `tuning`, `history` and `schema`. Hook runs and results appear in NF. The app writes its own result points and weather variables. It does not
+The app schedules `fdd` hourly and `weather` every 20 minutes. The other hooks (`analytics`, ...) run on request; `history` and `schema` are for Timescale, and `tuning` saves rule settings there (the occupancy calendar on both engines). Hook runs and results appear in NF. The app writes its own result points and weather variables. It does not
 write to HVAC controllers or other field devices.
 
 ## Further help

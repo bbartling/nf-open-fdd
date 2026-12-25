@@ -314,7 +314,7 @@ const rcxRefId = (v) => String(v ?? "").trim().replace(/^@/, "");
  *   2. no airRef at all and the site has exactly ONE AHU, and assumeSingleFeeder is on (the default): that AHU, assumed = true;
  *   3. otherwise no entry (an airRef that points nowhere is not guessed around).
  * `equips` = NF equip records of the site, `kindsOf(rec)` = equipment kinds of a record (fdd.js equipKinds).
- * The same rule is `singleAhuRecord` / `resolveRunProof` in run-proof.js (FDD and sparql-data).
+ * The same rule is `singleAhuRecord` / `resolveRunProof` in run-proof.js (FDD).
  */
 function rcxAssumeSingle() {
   if (typeof siteAssumeSingleFeeder === "function") return siteAssumeSingleFeeder() !== false;

@@ -10,8 +10,10 @@ const env = process.env;
 export const LIVE = Boolean(env.NF_LIVE_URL);
 const BASE = String(env.NF_LIVE_URL || "").replace(/\/+$/, "");
 const basic = (login) => (login ? `Basic ${Buffer.from(login).toString("base64")}` : "");
-/** Credentials by role. NF_LIVE_OWNER and NF_LIVE_VIEWER are "user:password"; a role without one is "". */
-export const AUTH = { anonymous: "", viewer: basic(env.NF_LIVE_VIEWER), owner: basic(env.NF_LIVE_OWNER) };
+/** "user:password" is Basic, anything else a bearer token. NF has one login with a password, the owner: a viewer is an API client's token. */
+export const credentials = (value) => (!value ? "" : value.includes(":") ? basic(value) : `Bearer ${value}`);
+/** By role, from NF_LIVE_OWNER and NF_LIVE_VIEWER; a role without one is "". */
+export const AUTH = { anonymous: "", viewer: credentials(env.NF_LIVE_VIEWER), owner: credentials(env.NF_LIVE_OWNER) };
 
 /** One request. Errors name the method and the step, never the host, user or body. */
 export async function call(method, route, { auth = "", body, step = method } = {}) {
@@ -55,13 +57,15 @@ export async function repeat({ id, request }, auth, uuid) {
 // present only on points that have reported, come from a driver, or sit on a page that is not the last
 const PER_POINT = ["latestValue", "hpldata", "nextPageToken"];
 /** How a live answer differs from its recording: status, content type, JSON shape. */
-export function differences(answer, { response }) {
+export function differences(answer, { response, optional = [], also = [] }) {
   const out = [];
+  // NF 3.10 builds differ in a few answers: `also` lists another status and type, `optional` the keys only some builds send
+  if (also.some((o) => answer.status === o.status && answer.contentType === o.contentType)) return out;
   if (answer.status !== response.status) out.push(`status ${answer.status}, recorded ${response.status}`);
-  if (answer.contentType !== response.contentType) out.push(`content type ${answer.contentType || "none"}, recorded ${response.contentType || "none"}`);
+  if (answer.contentType !== response.contentType) out.push(`content type ${knownType(answer.contentType) || "none"}, recorded ${response.contentType || "none"}`);
   if (out.length || response.contentType !== "application/json") return out;
   // compared scrubbed, so a problem names a known key or a token, never a live name
-  return shapeProblems(scrub(answer.body, "", Infinity), response.body, { optional: PER_POINT }).slice(0, 10);
+  return shapeProblems(scrub(answer.body, "", Infinity), response.body, { optional: [...PER_POINT, ...optional] }).slice(0, 10);
 }
 
 // ---------------------------------------------------------------- scrubbing
@@ -105,9 +109,13 @@ export function scrub(value, key = "", most = 5, free = false) {
 }
 
 const HEADERS = ["cache-control", "etag", "www-authenticate"];
+// kept as sent only when every part is a standard word; anything else (a host name looks just like one) becomes a token
+const CACHE_CONTROL = /^(?:(?:no-cache|no-store|no-transform|must-revalidate|proxy-revalidate|public|private|immutable|(?:s-maxage|max-age|stale-while-revalidate|stale-if-error)=\d+)(?:, ?|$))+$/;
+const CONTENT_TYPES = new Set(["", "application/json", "application/javascript", "text/javascript", "text/html", "text/css", "text/plain", "image/svg+xml", "image/png", "application/octet-stream", "application/grpc"]);
+const knownType = (type) => (CONTENT_TYPES.has(type) ? type : token("content-type", type));
 export function recording({ id, request }, answer) {
   const headers = Object.fromEntries(HEADERS.filter((name) => answer.headers.has(name))
-    .map((name) => [name, name === "cache-control" && /^[a-z0-9=, -]*$/.test(answer.headers.get(name)) ? answer.headers.get(name) : token(name, answer.headers.get(name))]));
+    .map((name) => [name, name === "cache-control" && CACHE_CONTROL.test(answer.headers.get(name)) ? answer.headers.get(name) : token(name, answer.headers.get(name))]));
   const body = answer.contentType === "application/json" ? scrub(answer.body) : answer.contentType === "text/html" ? "<html>" : answer.text ? token("text", answer.text) : "";
-  return { id, request, response: { status: answer.status, contentType: answer.contentType, headers, body } };
+  return { id, request, response: { status: answer.status, contentType: knownType(answer.contentType), headers, body } };
 }

@@ -187,7 +187,7 @@ function fddEpisodes(lane, max = 5) {
   });
   all.sort((a, b) => b.durationMs - a.durationMs || a.startMs - b.startMs);
   const cap = Math.max(0, max);
-  return { total: all.length, shown: all.slice(0, cap), more: Math.max(0, all.length - cap), totalHours: all.reduce((s, e) => s + e.hours, 0) };
+  return { total: all.length, shown: all.slice(0, cap), more: Math.max(0, all.length - cap), totalHours: all.reduce((s, e) => s + e.hours, 0), stepMs: step };
 }
 
 // catalog control unit -> label shown for the SI value

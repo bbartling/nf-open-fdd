@@ -11,6 +11,31 @@ function roleInputs(rows) {
   return roles;
 }
 
+/**
+ * Where several points fit a role, puts the ones whose unit the role can use first (the binding order is kept otherwise), so
+ * a mis-tagged point without a unit does not hide a good one. several(role, points) is told about every such role.
+ */
+function preferUsablePoints(rows, catalog, several) {
+  const usable = (role, p) => !siPlan({ [role]: p }, catalog).skipped.has(role);
+  for (const r of rows) for (const role of [...r.required, ...r.optional]) {
+    const points = r.bound[role];
+    if (!points || points.length < 2) continue;
+    r.bound[role] = [...points.filter((p) => usable(role, p)), ...points.filter((p) => !usable(role, p))];
+    several(role, r.bound[role]);
+  }
+}
+
+/** Per point: the roles it fills and how its values are converted, as one string. A change means stored values are out of date. */
+function conversionsOf(roles, si, sweepSensors) {
+  const parts = {};
+  const add = (p, text) => { (parts[p.uuid] = parts[p.uuid] || []).push(text); };
+  for (const [role, p] of Object.entries(roles)) {
+    add(p, [role, p.units || '', si.unit[role] || '', si.raised.has(role) ? 'x100' : si.scaled.has(role) ? '/100' : ''].join('|'));
+  }
+  for (const s of sweepSensors) add(s.point, ['sweep', s.role, s.point.units || ''].join('|'));
+  return Object.fromEntries(Object.entries(parts).map(([id, list]) => [id, list.sort().join(';')]));
+}
+
 /** Site-wide input_point rows for every bound role on runnable rules (#1949). */
 function siteInputPoint(model, shared, pack) {
   const rows = [];
@@ -19,6 +44,7 @@ function siteInputPoint(model, shared, pack) {
     const equipId = shared.idOf(equipRec);
     const siteId = (equipRec.attrs || {}).siteRef || '';
     const bound = shared.equipRules(equipRec, model, shared.catalog).filter((r) => pack.rules[r.rule.id]);
+    preferUsablePoints(bound, shared.catalog, () => {});   // the same choice the run makes
     const roles = roleInputs(bound);
     for (const [role, p] of Object.entries(roles)) {
       if (!p || !p.uuid) continue;
@@ -140,5 +166,5 @@ function epochGrid(from, to, step) {
 }
 
 module.exports = {
-  roleInputs, buildInput, buildSensorInput, siteInputPoint, inputPointForSite, oatMeteoTuningForEquip, epochGrid,
+  roleInputs, preferUsablePoints, conversionsOf, buildInput, buildSensorInput, siteInputPoint, inputPointForSite, oatMeteoTuningForEquip, epochGrid,
 };

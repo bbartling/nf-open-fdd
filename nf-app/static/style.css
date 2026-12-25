@@ -37,7 +37,7 @@ tr.clickable:hover td { background: var(--panel2); }
 .rule-badge .rule-id { font-size: 11px; }
 .rule-title { font-weight: 600; }
 .rcx-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 6px 0; }
-.rcx-controls select, #fddEquip { font: inherit; padding: 5px 8px; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; max-width: 280px; }
+.rcx-controls select { font: inherit; padding: 5px 8px; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; max-width: 280px; }
 #rcxAhuOn[aria-pressed="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 14px; }
 .kpis:empty { display: none; }
@@ -65,8 +65,6 @@ tr.clickable:hover td { background: var(--panel2); }
 .motor-legend-item.on .motor-legend-swatch { opacity: 1; }
 .motor-legend-item.pin { border-color: var(--text); }
 .motor-legend-swatch.ref { border-radius: 0; height: 0; width: 14px; background: none !important; border-top: 2px dashed var(--muted); }
-.rcx-thresh { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; font-size: 12px; color: var(--muted); }
-.rcx-thresh input { width: 70px; font: inherit; padding: 3px 6px; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; }
 
 /* Tuning tab (sweep role limits, #1589): the source of each value */
 .tun-table td { vertical-align: top; padding: 4px 6px; }
@@ -152,22 +150,27 @@ tr.clickable:hover td { background: var(--panel2); }
 .fdd-more[open] > summary { margin-bottom: 10px; }
 .fdd-more > .panel { margin-top: 12px; }
 /* Weekly occupancy calendar: site-scoped, one editor and one reference line for every weekly runtime chart. */
-.occ-editor summary { cursor: pointer; font-weight: 650; margin-bottom: 12px; }
-.occ-grid-host { margin: 12px 0; overflow-x: auto; }
-.occ-grid { min-width: 720px; font-size: 12px; }
-.occ-grid-row { display: grid; grid-template-columns: 88px repeat(24, minmax(0, 1fr)); gap: 1px; align-items: stretch; }
-.occ-grid-head .occ-grid-hour { text-align: center; font-weight: 600; color: var(--muted, #64748b); padding: 2px 0; }
-.occ-grid-day { font-weight: 600; padding: 4px 6px 4px 0; }
-.occ-grid-hour-cells { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; }
-.occ-grid-slot { padding: 0; border: 0; min-height: 14px; background: var(--occ-slot-off, #e2e8f0); cursor: pointer; border-radius: 1px; }
-.occ-grid-slot.on { background: var(--occ-slot-on, #2563eb); }
-.occ-grid-slot:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
-.occ-grid-slot:disabled { opacity: 0.55; cursor: not-allowed; }
-[data-theme="dark"] .occ-grid-slot { --occ-slot-off: #334155; }
-[data-theme="dark"] .occ-grid-slot.on { --occ-slot-on: #3b82f6; }
-.occ-editor > strong { display: block; margin: 8px 0; }
-.occ-editor .occ-json { display: block; width: 100%; max-width: 620px; margin-top: 10px; font-family: ui-monospace, monospace; font-size: 12px; }
-.occ-editor > button, .occ-editor > span { margin-right: 10px; }
+.occ-week { max-width: 860px; margin: 10px 0; }
+.occ-row { display: grid; grid-template-columns: 96px 72px 116px 116px 132px minmax(80px, 1fr); gap: 10px; align-items: center; padding: 5px 0; border-top: 1px solid var(--cell-line); }
+.occ-head { border-top: 0; color: var(--muted); font-size: 12px; }
+.occ-row input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); }
+.occ-row input[type="time"], .occ-zone input { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; font: inherit; font-size: 13px; }
+.occ-row input:disabled { opacity: 0.55; }
+.occ-bar { width: 100%; height: 14px; display: block; border-radius: 3px; }
+.occ-off { fill: var(--panel2); }
+.occ-on { fill: var(--accent); }
+.occ-tick { fill: var(--line); }
+.occ-tools, .occ-save { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0; }
+.occ-save { border-top: 1px solid var(--line); padding-top: 12px; margin-bottom: 0; }
+.occ-save .btn.primary { color: #fff; padding: 8px 22px; }
+.occ-save .btn:disabled { opacity: 0.5; cursor: default; }
+@media (max-width: 720px) {
+  .occ-head, .occ-bar { display: none; }
+  .occ-row { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .occ-row > * { grid-column: span 2; }
+  .occ-row input[type="checkbox"] { width: 24px; height: 24px; }
+  .occ-row > input[type="time"] { order: 1; grid-column: span 3; min-width: 0; }        /* day, switch and hours on one line, start and end below */
+}
 /* 5.0.22 occupied zone temperature range: two overlaid range inputs over an SVG rail (no inline styles, CSP-safe) */
 .zone-band { margin: 0 0 16px; }
 .zone-band h3 { margin: 0 0 6px; }

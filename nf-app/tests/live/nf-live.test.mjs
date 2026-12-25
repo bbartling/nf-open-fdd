@@ -1,5 +1,6 @@
 // Opt-in checks on a real, disposable NF (#38). Without NF_LIVE_URL every test is skipped.
-//   NF_LIVE_URL, NF_LIVE_OWNER=user:password, NF_LIVE_VIEWER=user:password; NF_LIVE_AUTH=off for an instance that has no login.
+//   NF_LIVE_URL, NF_LIVE_OWNER=user:password, NF_LIVE_VIEWER=<bearer token of a read-only API client>; NF_LIVE_AUTH=off for an
+//   instance that has no login.
 //   NF_LIVE_SITES=2 states that the synthetic two-site model is loaded.
 //   NF_LIVE_ALLOW_HOOK_RUNS=1 lets the tests start hooks of the installed app; NF keeps those runs in its run list.
 // Every write below names something that does not exist or carries nothing, so a wrong answer still changes nothing. Refused logins
@@ -36,7 +37,8 @@ for (const role of ["anonymous", "viewer", "owner"]) {
   for (const [what, method, route, body] of READS) {
     test(`${role}: read ${what}`, { skip: needs(role) }, async () => {
       const { status } = await call(method, route, { auth: AUTH[role], body, step: what });
-      if (role === "anonymous") assert.ok(refused(status), `anonymous got ${status}`);
+      // NF 3.10 gives platform info to anyone, also with the login on; deploy/nf-caddy hides it
+      if (role === "anonymous") assert.ok(refused(status) || (what === "platform info" && status === 200), `anonymous got ${status}`);
       else assert.equal(status, 200);
     });
   }
@@ -59,7 +61,7 @@ const hook = async (id, args) => {
   const start = await call("POST", `/api/v1/apps/${app}/hooks/${id}`, { auth: AUTH.owner, body: args, step: `start ${id}` });
   assert.equal(start.status, 200, `start ${id}`);
   for (let i = 0; i < 60; i += 1) {
-    const { body } = await call("GET", `/api/v1/apps/${app}/hooks/${id}/runs?page_size=5&include_results=true`, { auth: AUTH.owner, step: `poll ${id}` });
+    const { body } = await call("GET", `/api/v1/apps/${app}/hooks/${id}/runs?page_size=5&include_results=true&include_logs=true`, { auth: AUTH.owner, step: `poll ${id}` });
     const run = body.runs.find((r) => r.pid === start.body.pid);
     if (run?.endTime) return run;
     await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -89,8 +91,13 @@ test("tuning refuses a stale revision", { skip: hookRuns }, async (t) => {
 });
 
 test("two sites: a point belongs to exactly one, and both have equipment", { skip: owner || (process.env.NF_LIVE_SITES === "2" ? false : "set NF_LIVE_SITES=2") }, async () => {
-  const { body } = await call("POST", "/api/v1/point/query", { auth: AUTH.owner, step: "model", body: { layer: "model", pageSize: 1000 } });
-  const of = (type) => body.points.filter((p) => p.pointType === type);
+  const model = [];
+  for (;;) {        // the app's own result points are in the model too, so it can be longer than one page
+    const { body } = await call("POST", "/api/v1/point/query", { auth: AUTH.owner, step: "model", body: { layer: "model", pageSize: 1000, pageOffset: model.length } });
+    model.push(...body.points);
+    if (!body.points.length || model.length >= Number(body.totalCount)) break;
+  }
+  const of = (type) => model.filter((p) => p.pointType === type);
   const sites = new Set(of("SITE").map((s) => s.attrs.id));
   assert.equal(sites.size, 2);
   const equipped = new Set(of("EQUIPMENT").map((e) => e.attrs.siteRef));

@@ -1,10 +1,28 @@
 ---
-title: Upgrading to 5.0.16
+title: Upgrading
 parent: Normal Framework
 nav_order: 2
 ---
 
-# Upgrading to 5.0.16
+# Upgrading
+
+## To 5.2.1
+
+**DuckDB:** push the new version. The first run reads the whole window again. Nothing else to do.
+
+**TimescaleDB:** before the install command, the owner of the `fdd` schema grants the runtime role one more read. Without it the install stops with
+`permission denied for table schema_meta` and puts the old version back. Replace `openfdd_rt` with your role:
+
+```sql
+GRANT SELECT ON fdd.schema_meta TO openfdd_rt;
+```
+
+A role that owns the schema has this already. When the table does not exist yet (an install older than 5.1.0), run `core.sql`,
+`adapter_nf.sql` and `install.sql` as the owner first (the `psql` line below), then the grant.
+
+**Behind `deploy/nf-caddy`:** put the new `routes.caddy` in place together with the app. Only one of the two new leaves refused calls on the wall TV.
+
+## To 5.0.16
 
 Applies to installations that use the Timescale engine. The DuckDB engine has no persistent
 tables and needs nothing.

@@ -5,7 +5,7 @@
     "status": 200,
     "contentType": "application/json",
     "headers": { "cache-control": "no-store" },
-    "body": { "success": true }
+    "body": {}
   },
   "note": "Body is base64 JSON; generic placeholder from installer tests."
 }

@@ -97,10 +97,15 @@ The weekly runtime charts and VAV-1 / SCHED-1 use one weekly calendar, in the si
 
 | # | Source | Notes |
 |---|---|---|
-| 1 | Calendar saved from the Overview | Timescale only, rule `OCC-CALENDAR`, per site |
-| 2 | `schedule` app option | The same document as JSON: `{"timezone", "days": {"mon": {"occupied", "start", "end"}, ...}, "zone_band": {"lo_c", "hi_c"}}`. One per app. A missing day or field takes the default; an invalid document is logged and ignored. On DuckDB the Overview editor is read only (viewer credentials cannot write app options); see [schedule-duckdb.md](schedule-duckdb.md) |
+| 1 | Calendar saved from the Overview | Per site, on both engines: `fdd.rule_config` rule `OCC-CALENDAR` on Timescale, `<parquetDir>/calendars.json` on DuckDB |
+| 2 | `schedule` app option | The same document as JSON: `{"timezone", "days": {"mon": {"occupied", "start", "end"}, ...}, "zone_band": {"lo_c", "hi_c"}}`. One per app. A missing day or field takes the default; an invalid document is logged and ignored. Optional since the Overview can save on both engines. |
 | 3 | NF schedule bound to the site's occupancy point | Read only |
 | 4 | Default | Mon-Fri 07:00-17:00, Sat-Sun 09:00-13:00 (58 h/week) |
+
+The Overview's **Weekly occupancy** shows the calendar as seven rows: occupied or closed, start, end and the hours of the day, with the week's total.
+**Copy Monday to weekdays** and **Reset to default** change the rows; nothing is stored until **Save**. An end at or before the start runs into
+the next day. A row that is not valid blocks Save and says why; the other rows stay editable. Saving needs a login. Two people saving at once
+cannot overwrite each other: the second is asked to reload. The hourly run uses a saved calendar from its next run.
 
 ## Occupied zone temperature range
 
@@ -112,7 +117,7 @@ The Overview's two-handle slider, beside the occupancy calendar, sets the band o
 | Default | 69-75 F (20.556-23.889 C), used when nothing valid is saved. |
 | Minimum gap | 2 F (1.111 K). The handles stop that far apart, and the server enforces the same gap. |
 | Units | Stored in degC. Shown in the unit system of the SI/imperial button; imperial is display only and never stored. |
-| Saved where | In the site's occupancy calendar document (`OCC-CALENDAR`, field `zone_band: {lo_c, hi_c}`), so it is per site, revisioned, and rolled back or reset with the calendar. The save needs the Timescale store, like the rest of the calendar. On DuckDB the band is the `zone_band` of the `schedule` app option. |
+| Saved where | In the site's occupancy calendar document (`OCC-CALENDAR`, field `zone_band: {lo_c, hi_c}`), so it is per site, revisioned, and rolled back or reset with the calendar. It is saved with the calendar, by the same **Save**. |
 | Rejected | A saved or posted band that is missing, non-numeric, NaN or inverted (low above high) is refused and nothing is stored. An unusable stored band reads as the 69-75 F default. |
 
 It feeds, on both backends:
