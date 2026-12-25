@@ -547,11 +547,12 @@ async function createDuckDb(pack, opts = {}) {
         } finally { app.closeSync(); }
       }
       // In-memory loads only. The Parquet window already collapses duplicate timestamps per equipment.
-      const { replaceHistoryDedup } = require("./history-dedup.js");
+      const { replaceHistoryDedup, alignHistory } = require("./history-dedup.js");
       await replaceHistoryDedup(conn, cols, {
         run: (sql) => conn.run(sql),
         hasSensor: Boolean((input[TABLE_INPUT_KEY.sensor_history] || []).length),
       });
+      await alignHistory(pack, { run: (sql) => conn.run(sql), columns: cols.history });
       loaded = true;
     },
     /**

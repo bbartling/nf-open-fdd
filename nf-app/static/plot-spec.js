@@ -99,10 +99,12 @@
 
   function markerSetScore(tags, def) {   // fdd.js markerSetScore: the role's own markers before the alternatives
     const full = (set) => set.length > 0 && set.every((m) => tags.includes(m));
+    if (!(def.custom_markers || []).every((m) => tags.includes(m))) return 0;
     return full(def.markers || []) ? 2 : (def.alt_markers || []).some(full) ? 1 : 0;
   }
 
   function roleScore(p, role, def, parent) {
+    if (def.binding_scope === "derived") return 0;   // computed by the consumer, never bound from tags
     if (isWebRole(role, def) !== has(p, "weather")) return 0;
     if (!parentAllowsRole(def, parent)) return 0;
     const tags = p.tags || [];

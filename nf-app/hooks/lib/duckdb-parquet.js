@@ -24,6 +24,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const { NO_TIMER } = require("./phase-timer");
+const { alignHistory } = require("./history-dedup.js");
 
 const FORMAT = "openfdd.parquet.v1";
 const LAYOUT_VERSION = 1;
@@ -427,6 +428,7 @@ async function loadWindow(conn, api, pack, input, cfg, helpers) {
       await scratch(conn, api, table, spec, input[helpers.TABLE_INPUT_KEY[table]] || [], helpers);
     }
   });
+  await ph.run("parquet.align", () => alignHistory(pack, { run: (sql) => conn.run(sql), columns: cols.history }));
   const historyRows = await ph.run("parquet.count", () => scalar(conn, "SELECT count(*) FROM history"));
   const sensorRows = await scalar(conn, "SELECT count(*) FROM sensor_history");
   return historyRows + sensorRows;
