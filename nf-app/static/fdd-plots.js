@@ -537,9 +537,9 @@
     return out;
   }
 
-  rcxView({
-    id: "fdd-sensor-fault", group: "Sensors", title: "Sensor validation: the sensor with the most sweep faults",
-    tab: "fdd", roles: { required: [], optional: SENSOR_ROLES }, scope: "site", minEquips: 1, hours: 168,
+  // Fault detection shows the worst sensor of the picked equipment, Analytics the worst one of the whole site.
+  const sensorFaultView = (place) => rcxView({
+    title: "Sensor validation: the sensor with the most sweep faults", group: "Sensors", ...place, roles: { required: [], optional: SENSOR_ROLES }, scope: "site", minEquips: 1, hours: 168,
     async render(el, ctx) {
       const cands = ctx.equips.flatMap((eq) => sensorsOf(ctx, eq).map((s) => ({ eq, ...s })));
       if (!cands.length) return "No temperature, humidity or pressure sensor roles are bound on the equipment in scope.";
@@ -563,6 +563,8 @@
           lanes[l.rule] = lane.length ? [...lane] : [[t0, null], [t1, null]];     // a rule the hook has not written yet: an empty lane, still drawn
         }
         worst.score = fddPlotSweepScore(lanes);
+      } else if (place.fleet) {
+        return "No sensor check results yet: they come with the next fault detection run.";    // never the history of every sensor of a site
       } else {
         source = "estimated in browser";
         const data = await ctx.series(cands.map((s) => s.p), { windowSec: 3600 });
@@ -601,6 +603,8 @@
           : "estimated in browser from hourly aggregates with the limits of sensor_sweep_limits.json (the FDD hook has no sweep results yet)");
     },
   });
+  sensorFaultView({ id: "fdd-sensor-fault", tab: "fdd" });
+  sensorFaultView({ id: "fdd-sensor-fault-site", tab: "rcx", place: "more", fleet: true });
 
   Object.assign(globalThis, {
     fddPlotSpans, fddPlotShade, fddRulePlot, fddPlotProof, fddPlotMaskLanes, fddPlotExpandRoles, fddPlotRuleOption, fddPlotOatOption, fddPlotHealthStates,

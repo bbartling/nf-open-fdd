@@ -280,7 +280,7 @@ test("three same-role SI sensors isolate fault, healthy zero, insufficient histo
     });
     // Out of range during supply_fan_operating_status = 0 (minutes 0..30) must NOT score when gated,
     // while minutes 60..150 (supply_fan_operating_status = 1) trigger SV-RANGE, SV-FLATLINE, SV-SPIKE, and SV-RATE.
-    let faultVal = 22.0 + (i % 3) * 0.25;
+    let faultVal = 22.0 + (i % 3) * 0.05;    // fine steps: an hour without a change is flat (0.25 K steps would need 4.5 h)
     if (minute <= 30) faultVal = 75.0;
     else if (minute === 50 || minute === 60) faultVal = 75.0;
     else if (minute === 55) faultVal = 20.0;

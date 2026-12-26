@@ -407,7 +407,9 @@ async function renderFddResults(equips, sweepRoles = {}) {
   });
   // Which faults happen most: rows sorted by fault time; by default only the top rows (or the selected equip's), the
   // "all rows" box widens it. Fault time (minutes) = fault hours, or fault % of each bucket.
-  const faultMinutes = (p) => filtered.get(p.uuid).reduce((a, [, v]) => a + (attrsOf(p).fddOutput === "fault_hours" ? v * 60 : (v / 100) * (windowSec / 60)), 0);
+  // a percent is of the judged time: a rule that could judge 2 of 24 hours counts for that share of each bucket
+  const judgedShare = (a) => (a.fddCoverageHours && Number(a.fddWindowHours) > 0 ? Math.min(1, Number(a.fddCoverageHours) / Number(a.fddWindowHours)) : 1);
+  const faultMinutes = (p) => filtered.get(p.uuid).reduce((a, [, v]) => a + (attrsOf(p).fddOutput === "fault_hours" ? v * 60 : (v / 100) * (windowSec / 60) * judgedShare(attrsOf(p))), 0);
   const heat = fddHeatRows(faults.map((p) => ({ key: p.uuid, p, equip: p.equipRef, faultTime: faultMinutes(p) })), { selectedEquip: tabEquip(), showAll: fddUi.heatAll });
   const shown = heat.rows.map((r) => r.p);
   const heatNote = $("fddHeatNote");
@@ -444,7 +446,7 @@ async function renderFddResults(equips, sweepRoles = {}) {
       text: [`${formatFaultNumber(max)} ${unit}`, `0 ${unit}`], inRange: { color: ["rgba(239,68,68,0.05)", FAULT_LANE.lineStyle.color] } };
   });
   ofddChart(el).setOption({
-    tooltip: { formatter: (x) => { const p = shown[x.value[1]], unit = units(p); return `${esc(titleOf(p))} ${fddRuleBadgeHtml(ruleRefOf(p))} · ${esc(whoOf(p))}<br>${esc(detailTime.format(buckets[x.value[0]]))}: ${formatFaultNumber(x.value[2])} ${esc(unit)}`; } },
+    tooltip: { formatter: (x) => { const p = shown[x.value[1]], unit = units(p); return `${esc(titleOf(p))} ${fddRuleBadgeHtml(ruleRefOf(p))} · ${esc(whoOf(p))}<br>${esc(detailTime.format(buckets[x.value[0]]))}: ${formatFaultNumber(x.value[2])} ${esc(unit)}${unit === "%" && attrsOf(p).fddFaultHours ? `<br>last run: ${formatFaultNumber(attrsOf(p).fddFaultHours)} h of ${formatFaultNumber(attrsOf(p).fddCoverageHours)} h judged` : ""}`; } },
     grid: { left: 10, right: 20, top: 10, bottom: 70, containLabel: true },
     xAxis: { type: "category", data: buckets.map((t) => axisTime.format(t)), splitArea: { show: false } },
     yAxis: { type: "category", data: shown.map(label), inverse: true, axisLabel: { rich: FDD_RULE_RICH, width: 460, overflow: "truncate" } },

@@ -324,6 +324,21 @@ test("sensor fault view: with FDD hook results the four lanes ARE the hook's tim
   assert.match(note, /from the FDD hook/);
 });
 
+test("sensor fault view: Analytics shows the worst sensor of the whole site, from the hook's results only", async () => {
+  const a = pt("a", "calm"), b = pt("b", "stuck", { equipRef: "VAV-2" });
+  const res = (id, sensor, v) => pt(id, id, { tags: ["fdd", "fault"], latest: { double: v }, rec: { attrs: { ruleRef: "SV-RANGE", sensorRef: sensor, fddSummary: "sensor" } } });
+  const hist = Array.from({ length: 6 }, (_, i) => [i * H, 70]);
+  const ctx = load({ a: hist, b: hist });
+  const view = ctx.get("RCX_VIEWS").find((v) => v.id === "fdd-sensor-fault-site");
+  assert.deepEqual([view.tab, view.place, view.fleet], ["rcx", "more", true]);
+  const equips = [{ id: "AHU-1", name: "AHU-1", bound: { discharge_air_temperature: [a] } }, { id: "VAV-2", name: "VAV-2", bound: { zone_air_temperature: [b] } }];
+  await view.render({ style: {} }, ctx.rcxContext(view, equips, 24, { points: [a, b, res("ra", "a", 1), res("rb", "b", 5)] }, catalog));
+  assert.match(plain(ctx.last.rendered.option).title.text, /stuck \(VAV-2\)/);
+  const before = ctx.calls.length;
+  assert.match(await view.render({ style: {} }, ctx.rcxContext(view, equips, 24, { points: [a, b] }, catalog)), /No sensor check results yet/);
+  assert.equal(ctx.calls.length, before, "no history is loaded for a whole site of sensors");
+});
+
 test("health states are still available as a pure helper (heat map option)", () => {
   const ctx = load();
   assert.equal(typeof ctx.fddPlotHealthStates, "function");

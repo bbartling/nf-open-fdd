@@ -44,7 +44,7 @@ function metricUnit(column) {
 /**
  * What one rule run publishes.
  * @returns {{ kind: string, status: 'ok'|'fault'|'not-assessed', value: any, unit: string,
- *   fault: boolean, column: string, coverage: any, reason: string }}
+ *   fault: boolean, column: string, coverage: any, hours?: number|null, reason: string }}
  */
 function resultValue(packRule, row) {
   const cols = (packRule && packRule.output_columns) || Object.keys(row || {});

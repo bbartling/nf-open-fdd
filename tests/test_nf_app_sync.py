@@ -27,6 +27,15 @@ MANIFEST = {
 }
 
 
+def test_the_app_folder_installed_on_its_own_still_names_its_version(tmp_path):
+    """Installed from a copy without the repository's VERSION file, the app header said 0.0.0."""
+    (tmp_path / "package.json").write_text('{"version": "9.8.7"}', encoding="utf-8")
+    assert sync.version_info(tmp_path)["version"] == "9.8.7"
+    app = Path(__file__).resolve().parents[1] / "nf-app"
+    released = (app.parent / "VERSION").read_text(encoding="utf-8").strip()
+    assert sync.version_info(app)["version"] == released == json.loads((app / "package.json").read_text(encoding="utf-8"))["version"]
+
+
 class FakeClock:
     def __init__(self) -> None:
         self.now = 1000.0

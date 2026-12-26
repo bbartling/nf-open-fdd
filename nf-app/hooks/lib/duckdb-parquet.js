@@ -211,8 +211,29 @@ function samplesFromInput(input) {
   return out;
 }
 
+const LOCK_STALE_MS = 60e3, LOCK_BEAT_MS = 5e3, LOCK_POLL_MS = 100;
+
+/** One process at a time on a store: a file only one can create, touched while it is held. Untouched for a minute = its owner was killed. */
+async function withStoreLock(root, fn) {
+  const file = path.join(root, "store.lock"), mine = newBatchId();
+  fs.mkdirSync(root, { recursive: true });
+  for (;;) {
+    try { fs.writeFileSync(file, mine, { flag: "wx" }); break; } catch (e) { if (e.code !== "EEXIST") throw e; }
+    const held = fs.statSync(file, { throwIfNoEntry: false });
+    if (held && Date.now() - held.mtimeMs > LOCK_STALE_MS) fs.rmSync(file, { force: true });
+    else await new Promise((done) => { setTimeout(done, LOCK_POLL_MS); });
+  }
+  const beat = setInterval(() => { try { const now = new Date(); fs.utimesSync(file, now, now); } catch { /* the store was removed */ } }, LOCK_BEAT_MS);
+  beat.unref();
+  try { return await fn(); } finally {
+    clearInterval(beat);
+    if (fs.existsSync(file) && fs.readFileSync(file, "utf8") === mine) fs.rmSync(file, { force: true });
+  }
+}
+
 let writeChain = Promise.resolve();
-function locked(fn) {
+function locked(root, work) {
+  const fn = () => withStoreLock(root, work);
   const run = writeChain.then(fn, fn);
   writeChain = run.then(() => {}, () => {});
   return run;
@@ -491,7 +512,7 @@ async function loadWindow(conn, api, pack, input, cfg, helpers) {
   const toMs = Number(input.window && input.window.to);
   if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) throw new Error("duckdb parquet load needs input.window {from, to} epoch ms");
   // the window is read under the same lock: a merge by another load must not delete a file between listing and reading it
-  await ph.run("parquet.sync", () => locked(async () => {
+  await ph.run("parquet.sync", () => locked(root, async () => {
     wait.end();
     ph.run("parquet.layout", () => ensureLayout(root));
     ph.run("parquet.prune", () => pruneOnceADay(root, days, cfg.nowMs), { detail: `${days} days` });
@@ -557,4 +578,4 @@ async function explain(conn, sql) {
   return reader.getRowObjectsJS().map((row) => Object.values(row).join(" ")).join("\n");
 }
 
-module.exports = { samplesFromInput, loadWindow, coverage, windowHistory, windowWeather, explain, FORMAT, pointIdFor, parquetFiles, enforceRetention, retentionCutoffDay };
+module.exports = { withStoreLock, samplesFromInput, loadWindow, coverage, windowHistory, windowWeather, explain, FORMAT, pointIdFor, parquetFiles, enforceRetention, retentionCutoffDay };

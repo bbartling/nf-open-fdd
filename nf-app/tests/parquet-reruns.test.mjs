@@ -6,6 +6,8 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 
 const require = createRequire(import.meta.url);
 const hook = require("../hooks/fdd.js");
@@ -122,6 +124,21 @@ test("what a killed run left in tmp is removed once it is an hour old, never a f
   await faultPct(fakeHttp(BOXES), dir, NOW);
   assert.deepEqual(readdirSync(tmp).filter((n) => /-(old|new)/.test(n)).sort(), ["batch-new", "merge-new.parquet"]);
 }));
+
+test("two processes never hold one store at once, and a killed one's lock is taken over", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "openfdd-lock-"));
+  try {
+    writeFileSync(join(dir, "store.lock"), "killed");
+    utimesSync(join(dir, "store.lock"), new Date(Date.now() - 120e3), new Date(Date.now() - 120e3));
+    const code = `const fs = require("node:fs"), f = ${JSON.stringify(join(dir, "inside"))};
+      const { withStoreLock } = require(${JSON.stringify(require.resolve("../hooks/lib/duckdb-parquet.js"))});
+      (async () => { for (let i = 0; i < 10; i++) await withStoreLock(${JSON.stringify(dir)}, async () => {
+        fs.writeFileSync(f, "x", { flag: "wx" });          // fails when another process is inside
+        await new Promise((r) => setTimeout(r, 10)); fs.rmSync(f); }); })().catch((e) => { console.error(e); process.exit(1); });`;
+    await Promise.all([1, 2, 3].map(() => promisify(execFile)(process.execPath, ["-e", code])));
+    assert.deepEqual(readdirSync(dir), [], "no lock is left");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
 
 test("polls that jitter a second around the bucket marks lose no hours, on the first run and the next", opts, () => inStore(async (store) => {
   const salt = (uuid) => [...uuid].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) % 9973;

@@ -493,7 +493,13 @@ def version_info(start: Path) -> dict:
     """{version, commit, dirty, deployed} for the app's static/version.json: the repo's VERSION
     file (searched upward from the manifest) and the git commit the files come from."""
     root = next((d for d in [start.resolve(), *start.resolve().parents] if (d / "VERSION").is_file()), None)
-    version = (root / "VERSION").read_text(encoding="utf-8").strip() if root else "0.0.0"
+    package = start / "package.json"    # the app folder installed on its own: its package carries the same version
+    if root:
+        version = (root / "VERSION").read_text(encoding="utf-8").strip()
+    elif package.is_file():
+        version = json.loads(package.read_text(encoding="utf-8")).get("version") or "0.0.0"
+    else:
+        version = "0.0.0"
 
     def git(*args: str) -> str:
         try:
