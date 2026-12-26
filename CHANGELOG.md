@@ -14,6 +14,9 @@ Entries before 5.1.0 are in the core repository's changelog (the plugin lived th
 - **CHW-NOLOAD-1 is "not assessed" on a chiller without a load input.** The rule was skipped and still stored as OK, on every chiller.
 - **VAV-7 no longer calls healthy boxes stuck on TimescaleDB** when points are read every minute (core).
 - **SV-FLATLINE finds a stuck sensor that reports every 31 to 60 minutes** (core). It said OK.
+- **The app shows a rule's own fault hours.** It took the percent, which is of the time the rule could judge, times the whole window: 1.6 h of fault showed as 24 h when an input was silent most of the day.
+- **OAT-METEO without web weather is "not assessed" on DuckDB.** It compared the local sensor with itself and said OK.
+- **Files a killed DuckDB run left in the store's `tmp` folder are removed** by the next run once they are an hour old.
 - **The worst-sensor chart includes box discharge sensors** and condenser water temperatures.
 - **PID-HUNT-1 judges VAV boxes** on the run proof of their air handler (core). It was not assessed on every box.
 - **Doctor passes on a healthy DuckDB install** when the dashboard once asked the TimescaleDB-only `history` hook.

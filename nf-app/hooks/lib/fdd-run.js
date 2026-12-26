@@ -168,7 +168,7 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
             summary.oat.local_points.push({ site: siteId, equip: equipId, point: oat.local.name });
             log(`${equipId}: no web weather bound, using the local outside-air sensor "${oat.local.name}" for weather_service_air_temperature`);
           }
-          if (oat.skipped.length) log(`${equipId}: ${oat.skipped.join(', ')} skipped: no outside-air temperature (weather disabled)`);
+          if (oat.skipped.length) log(`${equipId}: ${oat.skipped.join(', ')} skipped: no outside-air temperature (${weatherOn ? 'no web weather bound' : 'weather disabled'})`);
         }
         for (const r of bound) {
           if (!r.runnable) reasons.set(r.rule.id, r.skipReason || `required roles missing (${r.missing.length ? r.missing.join(', ') : 'no input role is bound'})`);

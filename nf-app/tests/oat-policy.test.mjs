@@ -86,6 +86,8 @@ test("no web weather but a local OA sensor: it feeds weather_service_air_tempera
   assert.ok(seen.queries.includes("MECH-OAT-1"), "MECH-OAT-1 requires weather_service_air_temperature: runnable through the local sensor");
   const web = col(seen, "weather_service_air_temperature");
   assert.ok(web.length === 1 && near(web[0], (40 - 32) * 5 / 9), `weather_service_air_temperature is the local sensor (40 degF): ${web}`);
+  assert.ok(!seen.queries.includes("OAT-METEO"), "OAT-METEO would compare the sensor with itself and store a pass");
+  assert.ok(logs.some((l) => /OAT-METEO skipped: no outside-air temperature \(no web weather bound\)/.test(l)), logs.join("\n"));
 });
 
 test("weather:false ignores stale weather points and uses the local sensor; OAT-METEO skips with the reason", async () => {

@@ -31,6 +31,15 @@ test("statuses: fault, pass, skipped (no run proof, missing inputs, meter data),
   assert.deepEqual([of(row("H"), null).status, of(row("H"), null).reason], ["insufficient", "no result written yet"]);
 });
 
+test("a percent result shows the rule's own fault hours, not the percent of the whole window", () => {
+  const pct = { latest: { double: 100 }, units: "%", rec: { attrs: { fddOutput: "fault_pct", unit: "%", fddStatus: "fault", fddWindowHours: "24", fddCoverageHours: "1.583" } } };
+  assert.equal(get("fddEntryOf")(row("FC1"), pct).faultHours.toFixed(3), "1.583", "a result written before 5.2.2: percent of the covered time");
+  pct.rec.attrs.fddFaultHours = "1.25";
+  assert.equal(get("fddEntryOf")(row("FC1"), pct).faultHours, 1.25);
+  pct.rec.attrs = { ...pct.rec.attrs, fddFaultHours: "", fddCoverageHours: "" };
+  assert.equal(get("fddEntryOf")(row("FC1"), pct).faultHours, null, "unknown, not 24");
+});
+
 test("a secondary symptom stays a fault, stays on screen, and sorts after a sensor fault with fewer hours", () => {
   const of = (r, p) => get("fddEntryOf")(r, p);
   const link = JSON.stringify({

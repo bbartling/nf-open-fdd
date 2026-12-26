@@ -2,7 +2,7 @@
 // handler, a box added later reads its own window, and polls that jitter around the 5 minute marks lose no hours.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
@@ -112,6 +112,15 @@ test("a load reads the files of its own points only", opts, () => inStore(async 
   const got = await faultPct(fakeHttp(BOXES), dir, NOW + 3600e3);
   assert.deepEqual(Object.keys(got).sort(), BOXES);
   for (const id of BOXES) assert.ok(got[id] > 98, id);
+}));
+
+test("what a killed run left in tmp is removed once it is an hour old, never a file in use", opts, () => inStore(async (store) => {
+  const dir = store(), tmp = join(dir, "tmp");
+  for (const name of ["batch-old", "batch-new"]) mkdirSync(join(tmp, name), { recursive: true });
+  for (const name of ["merge-old.parquet", "merge-new.parquet"]) writeFileSync(join(tmp, name), "x");
+  for (const name of ["batch-old", "merge-old.parquet"]) utimesSync(join(tmp, name), new Date(Date.now() - 2 * 3600e3), new Date(Date.now() - 2 * 3600e3));
+  await faultPct(fakeHttp(BOXES), dir, NOW);
+  assert.deepEqual(readdirSync(tmp).filter((n) => /-(old|new)/.test(n)).sort(), ["batch-new", "merge-new.parquet"]);
 }));
 
 test("polls that jitter a second around the bucket marks lose no hours, on the first run and the next", opts, () => inStore(async (store) => {

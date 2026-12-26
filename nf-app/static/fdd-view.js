@@ -44,8 +44,10 @@ function fddEntryOf(row, result) {
   const latest = result ? (result.latest ? (result.latest.double ?? result.latest.real) : null) : null;
   const metric = fddIsMetricResult(result);
   const hoursOut = attrs.fddOutput === "fault_hours" || (result && (result.units === "h" || attrs.unit === "h"));
-  const faultHours = latest == null || !Number.isFinite(Number(latest)) ? null
-    : hoursOut ? Number(latest) : attrs.fddWindowHours ? Number(latest) * Number(attrs.fddWindowHours) / 100 : null;
+  // a percent is of the time the rule could judge, never of the whole window; results from before 5.2.2 carry no hours
+  const judged = attrs.fddFaultHours ? Number(attrs.fddFaultHours)
+    : attrs.fddCoverageHours ? Number(latest) * Number(attrs.fddCoverageHours) / 100 : null;
+  const faultHours = latest == null || !Number.isFinite(Number(latest)) ? null : hoursOut ? Number(latest) : judged;
   let status;
   if (!row.runnable) status = "skipped";
   else if (!result) status = "insufficient";

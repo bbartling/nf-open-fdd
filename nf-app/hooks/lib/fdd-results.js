@@ -25,7 +25,7 @@ const sensorResultUuid = (key, ruleId, seriesId) => nameUuid(`${key}:${ruleId}:$
 const OFDD_RESULT_ATTRS = Object.freeze([
   'fddStatus', 'fddOutput', 'unit', 'fddLastRun', 'fddCoverageHours', 'fddSensorFaultHours',
   'fddOccSource', 'fddReason', 'fddWindowHours', 'equipUuid', 'sensorRef', 'roleRef', 'fddSummary',
-  'fddOutputSince', 'fddCorrelation',
+  'fddOutputSince', 'fddCorrelation', 'fddFaultHours',
 ]);
 
 const FAULT_COLS = ['fault_pct', 'fault_hours'];
@@ -68,7 +68,7 @@ function resultValue(packRule, row) {
       const why = typeof row.assessment === 'string' && row.assessment !== 'assessed' ? row.assessment : `${column} is null`;
       return { ...base, coverage, status: 'not-assessed', reason: why };
     }
-    return { ...base, value, coverage, status: value > 0 ? 'fault' : 'ok', reason: '' };
+    return { ...base, value, coverage, hours: num(row.fault_hours), status: value > 0 ? 'fault' : 'ok', reason: '' };
   }
   const column = cols.find((c) => c !== 'equipment_id') || '';
   const base = { kind: 'metric', unit: metricUnit(column), fault: false, column, value: null, coverage: null };
@@ -119,6 +119,7 @@ function resultRecords({ equipRec, siteId, rule, out, shared, windowHours, key, 
     fddWindowHours: String(windowHours), fddOutput: out.column,
     fddStatus: out.status, fddReason: out.reason || '', fddLastRun: runIso, fddOutputSince: boundary,
     fddCoverageHours: out.coverage == null ? '' : String(out.coverage),
+    fddFaultHours: out.hours == null ? '' : String(out.hours),   // the rule's own hours: a percent is of the judged time, not of the window
     fddSensorFaultHours: sensorFaultHours ? JSON.stringify(sensorFaultHours) : '',
     fddOccSource: occSource || '', equipUuid: equipRec.uuid || '',
     sensorRef: sensor ? sensor.series_id : '', roleRef: sensor ? sensor.sensor_role : '',

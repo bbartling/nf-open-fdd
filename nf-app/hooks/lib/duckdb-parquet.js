@@ -73,8 +73,22 @@ function loadCheckpoint(root) {
 
 function saveCheckpoint(root, doc) { writeJson(checkpointPath(root), doc); }
 
+const STALE_TMP_MS = 3600e3;   // no write takes an hour: anything older was left by a run that was killed
+
+function removeStaleTmp(root, nowMs = Date.now()) {
+  const dir = path.join(root, "tmp");
+  if (!fs.existsSync(dir)) return;
+  for (const name of fs.readdirSync(dir)) {
+    if (!/^(batch|merge)-/.test(name)) continue;
+    const file = path.join(dir, name);
+    const stat = fs.statSync(file, { throwIfNoEntry: false });
+    if (stat && nowMs - stat.mtimeMs > STALE_TMP_MS) fs.rmSync(file, { recursive: true, force: true });
+  }
+}
+
 function ensureLayout(root) {
   fs.mkdirSync(root, { recursive: true });
+  removeStaleTmp(root);
   const file = path.join(root, "layout.json");
   if (!fs.existsSync(file)) writeJson(file, { format: FORMAT, layout_version: LAYOUT_VERSION });
 }

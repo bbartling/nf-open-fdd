@@ -305,6 +305,7 @@ test("fdd status: covered fault rule is ok at 0 and fault above 0, with coverage
   assert.deepEqual(ok.dataFor("CMD-1").map((d) => d.values[0].real), [0], "a covered healthy 0 is published");
   const bad = await runScripted({ "CMD-1": [{ equipment_id: "AHU-1", fault_pct: 12.5, fault_hours: 3, covered_hours: 24 }], "FAN-RUNTIME-HOURS": FAN_OK });
   assert.equal(bad.model("CMD-1").attrs.fddStatus, "fault");
+  assert.equal(bad.model("CMD-1").attrs.fddFaultHours, "3", "the rule's own hours go with the percent");
   assert.deepEqual(bad.dataFor("CMD-1").map((d) => d.values[0].real), [12.5]);
 });
 
