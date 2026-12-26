@@ -2,7 +2,8 @@
 
 Each `*.json` is one recorded exchange:
 `{ id, request: {method, path, body?}, response: {status, contentType, body, headers?}, note? }`.
-Optional `response.headers` is a lowercase map of selected NF response headers captured at record time.
+`response.headers` is a lowercase map of selected NF response headers (`cache-control`, `etag`, `www-authenticate`); `{}` means NF sent none of them.
+The recordings of writes do not have it.
 They were captured from a live NF 3.10.11 (single-node, auth off) running simulated points only, then scrubbed:
 site, host and tenant names replaced, addresses moved to `192.0.2.0/24`, hardware inventory, license ids and hook
 runtime environments removed. Nothing here names a customer, a building or a person.

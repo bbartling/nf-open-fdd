@@ -179,3 +179,59 @@ test("loadHistory collapses duplicate same-instant sensor samples with MAX", { s
   )).rows[0];
   assert.equal(row.value, 21);
 });
+// #49: every device is polled at its own instant. The same day, once with all points on one clock and once offset, gives the same hours.
+const T0 = Date.UTC(2026, 11, 2, 0, 1), STEPS = 288, POLL = 300_000;
+
+async function seedPoint(name, units, offsetMs, valueAt) {
+  const uuid = (await db.query("SELECT md5($1)::uuid AS u", [name])).rows[0].u;
+  await db.query("INSERT INTO public.points (id, instance_id, name, units) VALUES ($1::uuid, md5('instance')::uuid, $2, $3) ON CONFLICT DO NOTHING", [uuid, name, units]);
+  await db.query("DELETE FROM public.data WHERE point_id = $1::uuid", [uuid]);
+  const rows = Array.from({ length: STEPS }, (_, i) => [T0 + i * POLL + offsetMs, valueAt(i)]);
+  await db.query(`INSERT INTO public.data (point_id, "time", value) SELECT $1::uuid, to_timestamp(t / 1000.0), v FROM unnest($2::float8[], $3::float8[]) AS u(t, v)`,
+    [uuid, rows.map((r) => r[0]), rows.map((r) => r[1])]);
+  return uuid;
+}
+
+async function hoursOf(tag, offsets, rules) {
+  const out = {};
+  const day = { from: "2026-12-02T00:00:00Z", to: "2026-12-03T00:00:00Z", stepSec: pack.poll_seconds, siteId: "site-1" };
+  const run = async (equipId, points) => {
+    const roleToUuid = {}, unitsByUuid = {};
+    for (const [role, [units, offset, at]] of Object.entries(points)) {
+      const uuid = await seedPoint(`${tag}/${equipId}/${role}`, units, offset, at);
+      roleToUuid[role] = uuid; unitsByUuid[uuid] = units;
+    }
+    await load({ equipId: `${tag}-${equipId}`, ...scaled(roleToUuid, unitsByUuid).args, ...day });
+    const { rows } = await db.query("SELECT count(*)::int AS n, count(operating_status)::int AS proof FROM pg_temp.history");
+    const { results, errors } = await ts.runRules(db, pack, rules[equipId]);
+    assert.deepEqual(errors, {});
+    out[equipId] = { rows: rows[0], hours: Object.fromEntries(rules[equipId].map((id) => [id, results[id].map((r) => r.fault_hours)])) };
+  };
+  const on = () => 1;
+  await run("VAV", {
+    discharge_air_volume_flow_rate: ["L/s", 0, (i) => 40 + (i % 7)],
+    discharge_air_volume_flow_rate_minimum: ["L/s", 0, () => 100],
+    zone_air_temperature: ["degC", 0, () => 21],
+    operating_status: ["", offsets.proof, on],
+  });
+  await run("AHU", {
+    supply_fan_operating_status: ["", 0, on],
+    outdoor_air_intake_temperature: ["degC", 0, (i) => 3.5 + (i % 5) / 10],
+    weather_service_air_temperature: ["degC", offsets.weather, (i) => -7.3 + (i % 3) / 10],
+    operating_status: ["", 0, on],
+  });
+  return out;
+}
+
+test("points polled at different instants give the hours of points polled together", { skip: !!skip, timeout: 240000 }, async () => {
+  const rules = { VAV: ["VAV-7"], AHU: ["SCHED-247", "OAT-METEO"] };
+  const together = await hoursOf("ONE", { proof: 0, weather: 0 }, rules);
+  const apart = await hoursOf("OFF", { proof: -7123, weather: -40 }, rules);
+  for (const equip of ["VAV", "AHU"]) {
+    assert.deepEqual(apart[equip].rows, { n: STEPS, proof: STEPS }, `${equip} keeps only its own rows, each with run proof`);
+    for (const [rule, hours] of Object.entries(together[equip].hours)) {
+      assert.ok(hours.length === 1 && hours[0] > 20, `${rule} has a fault to lose: ${hours}`);
+      assert.ok(Math.abs(apart[equip].hours[rule][0] - hours[0]) < 1e-6, `${rule}: ${apart[equip].hours[rule]} != ${hours}`);
+    }
+  }
+});

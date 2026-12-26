@@ -54,6 +54,10 @@ function resultValue(packRule, row) {
     const unit = column === 'fault_pct' ? '%' : 'h';
     const base = { kind: 'fault', unit, fault: true, column, value: null, coverage: null };
     if (!row) return { ...base, status: 'not-assessed', reason: 'rule returned no row (no usable input)' };
+    // a rule that says it did not run (CHW-NOLOAD-1 without a load input) is never a pass, whatever its hours say
+    if (typeof row.status === 'string' && /^(SKIPPED|NOT_ASSESSED)/.test(row.status)) {
+      return { ...base, coverage: 0, status: 'not-assessed', reason: row.status.toLowerCase().replace(/_/g, ' ') };
+    }
     const coverage = cols.includes('covered_hours') ? num(row.covered_hours) : null;
     if (cols.includes('covered_hours') && !(coverage > 0)) {
       return { ...base, coverage: coverage || 0, status: 'not-assessed', reason: 'no covered time in the window (covered_hours 0)' };

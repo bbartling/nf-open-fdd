@@ -317,10 +317,12 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
           const conversions = conversionsOf(roles, si, sweepSensors);
           if (typeof engine.coverage === 'function' && !zsf && !sharesPoint) {
             try {
-              const cov = await timer.run('parquet.coverage', () => engine.coverage(uuids), { detail: `${uuids.length} points` });
+              const cov = await timer.run('parquet.coverage', () => engine.coverage(uuids, { siteId, equipId }), { detail: `${uuids.length} points` });
               const rows = uuids.map((id) => cov[id]);
               const gap = rows.some((r, i) => !r || r.min_ms == null || r.min_ms > from || r.conv !== conversions[uuids[i]]);
-              if (!gap && rows.length) fetchFrom = Math.min(to, Math.min(...rows.map((r) => r.max_ms)) + step * 1000);
+              // from the newest stored bucket on: it may have been read half full, and an empty one after it needs its value
+              const newest = Math.min(...rows.map((r) => (r ? r.max_ms : to)));
+              if (!gap && rows.length) fetchFrom = newest + step * 1000 >= to ? to : newest;
             } catch (e) {
               log(`${equipId}: parquet coverage failed (${errText(e)}); reading the full window`);
               fetchFrom = from;

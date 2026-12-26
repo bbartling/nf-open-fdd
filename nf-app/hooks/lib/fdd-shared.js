@@ -80,7 +80,18 @@ async function fetchHistory(http, uuids, fromMs, toMs, stepSec) {
       }
     }
   }
+  for (const m of Object.values(out)) holdOverOneBucket(m, stepSec * 1e3);
   return out;
+}
+
+/**
+ * A poll that arrives a second early or late around a bucket mark leaves two samples in one bucket and none in the next. One
+ * empty bucket between two filled ones takes the value before it. A longer gap stays a gap.
+ */
+function holdOverOneBucket(m, stepMs) {
+  for (const t of [...m.keys()]) {
+    if (!m.has(t + stepMs) && m.has(t + 2 * stepMs)) m.set(t + stepMs, m.get(t));
+  }
 }
 
 const tsMs = (ts) => { const t = Date.parse(String(ts).replace(/(\.\d{3})\d+/, '$1')); return Number.isFinite(t) ? t : null; };

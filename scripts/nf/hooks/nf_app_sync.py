@@ -1957,6 +1957,10 @@ SCHEMA_REMEDY = ("install a PostgreSQL client (psql) and set NF_TIMESCALE_PREFLI
 RETIRED_ENGINES = {"sqlite", "pglite"}
 
 
+#: What the Timescale-only hooks (history) answer on an install that has no Timescale connection.
+TIMESCALE_ONLY_ERROR = "Timescale connection settings not found (Timescale backend only)"
+
+
 def retired_engine_message(engine: str) -> str:
     return (f'engine option "{engine}" was removed in 5.0.22. Set the app option engine to "duckdb" '
             '(single site) or "timescale".')
@@ -2694,6 +2698,9 @@ def cmd_doctor(c, m: dict, now: datetime.datetime | None = None, environ=None) -
             line("PASS" if h.get("mode") == ON_REQUEST else "WARN", f"hook {h['id']}", "never run")
             continue
         text = run_error_text(last)
+        if TIMESCALE_ONLY_ERROR in f"{result_failure(last) or ''} {text or ''}" and not timescale_selected(a):
+            line("PASS", f"hook {h['id']}", "not used: it reads TimescaleDB and this install runs on DuckDB")
+            continue
         stale = scheduled_success_gap(h, runs.get("runs") or [], now or datetime.datetime.now(datetime.timezone.utc))
         if last.get("state") == "STATE_SUCCESS" and not result_failure(last):
             line("FAIL" if stale else "PASS", f"hook {h['id']}", stale or f"last run {last['state']}")

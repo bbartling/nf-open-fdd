@@ -49,12 +49,14 @@ function equipKinds(equipRec, catalog) {
 const isWebRole = (role, def) => role.startsWith("web_") || role.startsWith("weather_service_") || !!(def && def.binding_scope === "weather");
 
 /**
- * 2 when tags carry every marker of the role, 1 for every marker of one alt_markers set, else 0. The role's own markers
- * win: `heat valve cmd` (alternative) may be a radiant valve next to the box's real `reheat cmd`.
+ * 2 when tags carry every marker of the role, 1 for every marker of one alt_markers set, else 0. Either way they must also
+ * carry every custom marker of the role (#48): without `request`, a hot-water pressure sensor is no reset-request count. The
+ * role's own markers win: `heat valve cmd` (alternative) may be a radiant valve next to the box's real `reheat cmd`.
  */
 /** @param {string[]} tags @param {any} def @returns {number} */
 function markerSetScore(tags, def) {
   const full = (/** @type {string[]} */ set) => set.length > 0 && set.every((m) => tags.includes(m));
+  if (!(def.custom_markers || []).every((/** @type {string} */ m) => tags.includes(m))) return 0;
   return full(def.markers || []) ? 2 : (def.alt_markers || []).some(full) ? 1 : 0;
 }
 
@@ -64,6 +66,8 @@ function markerSetScore(tags, def) {
  * terminal_unit_discharge_air_temperature and never the AHU-side discharge_air_temperature.
  */
 function roleScore(p, role, def, equipMarkers = null) {
+  // A derived role is computed by the consumer, never bound from tags (#48).
+  if (def.binding_scope === "derived") return 0;
   // Weather-service points only fill weather roles; equipment sensors never do.
   if (isWebRole(role, def) !== has(p, "weather")) return 0;
   if (!roleFitsEquip(def, equipMarkers)) return 0;

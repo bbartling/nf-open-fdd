@@ -1,0 +1,157 @@
+{
+ "id": "hook_runs__open-fdd__analytics__sql_grid",
+ "request": {
+  "method": "GET",
+  "path": "/api/v1/apps/open-fdd/hooks/analytics/runs?page_size=10&include_results=true&include_logs=true",
+  "startedBy": {
+   "method": "POST",
+   "path": "/api/v1/apps/open-fdd/hooks/analytics",
+   "body": {
+    "tool": "sql_grid",
+    "kind": "econ",
+    "grid": "{\"t\":{\"t0\":1767571200000,\"step\":300000,\"n\":24},\"cols\":{\"fan\":[[1,24]],\"outdoor_air_intake_temperature\":[[5,24]],\"return_air_temperature\":[[21,24]],\"mixed_air_temperature\":[[13,24]]}}",
+    "note": "grid holds made-up numbers only"
+   },
+   "response": {
+    "pid": "1",
+    "groups": [
+     ""
+    ]
+   }
+  }
+ },
+ "response": {
+  "status": 200,
+  "contentType": "application/json",
+  "body": {
+   "runs": [
+    {
+     "hookId": "",
+     "pid": "1",
+     "state": "STATE_SUCCESS",
+     "message": "",
+     "trigger": "TRIGGER_REQUEST",
+     "startTime": "2026-01-01T00:00:00Z",
+     "endTime": "2026-01-01T00:00:00Z",
+     "args": {
+      "key-e07c9c92": "text-61e3fb2b",
+      "key-11c388d2": "text-86d35dcf",
+      "key-95485b77": "text-81fa7a21"
+     },
+     "results": {
+      "": {
+       "endTime": "2026-01-01T00:00:00Z",
+       "state": "STATE_SUCCESS",
+       "invocationCount": "0",
+       "returnValue": "",
+       "events": [
+        {
+         "ts": "2026-01-01T00:00:00Z",
+         "message": "text-2bc6472e"
+        }
+       ],
+       "startTime": "2026-01-01T00:00:00Z",
+       "enqueuedTime": "2026-01-01T00:00:00Z",
+       "group": "",
+       "pid": "1",
+       "taskUuid": "",
+       "args": {},
+       "runtimePid": 1
+      }
+     },
+     "version": "",
+     "enqueuedTime": "2026-01-01T00:00:00Z",
+     "stats": {
+      "6": "1"
+     }
+    }
+   ]
+  }
+ },
+ "answerMessageParsed": {
+  "key-a9cd44bd": true,
+  "key-95485b77": "text-81fa7a21",
+  "kind": "text-86d35dcf",
+  "key-3068828c": {
+   "key-baae3e4f": [
+    {
+     "key-dde19462": 1,
+     "key-efa774dc": 1,
+     "key-1bef5692": 1,
+     "key-184e8388": 1,
+     "key-43873c18": null,
+     "key-3e9447f4": null,
+     "key-274f5b8f": 1,
+     "key-2e37c12a": 1,
+     "key-cb34e025": true,
+     "key-e065a309": 1,
+     "key-8af16e78": null,
+     "key-249d264d": null
+    },
+    {
+     "key-dde19462": 1,
+     "key-efa774dc": 1,
+     "key-1bef5692": 1,
+     "key-184e8388": 1,
+     "key-43873c18": null,
+     "key-3e9447f4": null,
+     "key-274f5b8f": 1,
+     "key-2e37c12a": 1,
+     "key-cb34e025": true,
+     "key-e065a309": 1,
+     "key-8af16e78": null,
+     "key-249d264d": null
+    },
+    {
+     "key-dde19462": 1,
+     "key-efa774dc": 1,
+     "key-1bef5692": 1,
+     "key-184e8388": 1,
+     "key-43873c18": null,
+     "key-3e9447f4": null,
+     "key-274f5b8f": 1,
+     "key-2e37c12a": 1,
+     "key-cb34e025": true,
+     "key-e065a309": 1,
+     "key-8af16e78": null,
+     "key-249d264d": null
+    },
+    {
+     "key-dde19462": 1,
+     "key-efa774dc": 1,
+     "key-1bef5692": 1,
+     "key-184e8388": 1,
+     "key-43873c18": null,
+     "key-3e9447f4": null,
+     "key-274f5b8f": 1,
+     "key-2e37c12a": 1,
+     "key-cb34e025": true,
+     "key-e065a309": 1,
+     "key-8af16e78": null,
+     "key-249d264d": null
+    },
+    {
+     "key-dde19462": 1,
+     "key-efa774dc": 1,
+     "key-1bef5692": 1,
+     "key-184e8388": 1,
+     "key-43873c18": null,
+     "key-3e9447f4": null,
+     "key-274f5b8f": 1,
+     "key-2e37c12a": 1,
+     "key-cb34e025": true,
+     "key-e065a309": 1,
+     "key-8af16e78": null,
+     "key-249d264d": null
+    }
+   ],
+   "key-71031f40": {
+    "key-7afb655d": 1,
+    "key-d80d6b6c": 1,
+    "key-e12d11e8": null,
+    "key-c53d1e18": null
+   }
+  },
+  "key-22ec63ca": 1
+ }
+}

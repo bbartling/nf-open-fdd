@@ -442,8 +442,8 @@
   // comparison is the FDD chart "BAS vs web outdoor-air temperature" (rcx-overview.js, tab "fdd").
 
   // Temperature / humidity / pressure roles the SV-* rules check (all exist in fdd-catalog roles).
-  const SENSOR_ROLES = ["outdoor_air_intake_temperature", "mixed_air_temperature", "zone_air_temperature", "return_air_temperature", "discharge_air_temperature", "supply_chilled_water_temperature", "return_chilled_water_temperature", "supply_hot_water_temperature",
-    "return_hot_water_temperature", "outdoor_air_intake_relative_humidity", "return_air_relative_humidity", "zone_air_relative_humidity", "mixed_air_relative_humidity", "discharge_air_relative_humidity", "discharge_air_static_pressure"];
+  const SENSOR_ROLES = ["outdoor_air_intake_temperature", "mixed_air_temperature", "zone_air_temperature", "return_air_temperature", "discharge_air_temperature", "terminal_unit_discharge_air_temperature", "supply_chilled_water_temperature", "return_chilled_water_temperature", "supply_hot_water_temperature",
+    "return_hot_water_temperature", "supply_condenser_water_temperature", "return_condenser_water_temperature", "outdoor_air_intake_relative_humidity", "return_air_relative_humidity", "zone_air_relative_humidity", "mixed_air_relative_humidity", "discharge_air_relative_humidity", "discharge_air_static_pressure"];
 
   /** Bound sensor points for an equip: [{ role, p }] in SENSOR_ROLES order. */
   const sensorsOf = (ctx, eq) => SENSOR_ROLES.map((role) => ({ role, p: ctx.first(eq, role) })).filter((s) => s.p);

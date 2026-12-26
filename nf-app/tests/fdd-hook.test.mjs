@@ -551,6 +551,12 @@ test("fdd status: resultValue contract", () => {
   assert.equal(hook.resultValue(f, { fault_pct: 0, fault_hours: 0, covered_hours: 2 }).status, "ok");
   assert.equal(hook.resultValue(f, { fault_pct: 1, fault_hours: 1, covered_hours: 2 }).status, "fault");
   assert.equal(hook.resultValue({ output_columns: ["equipment_id", "fault_hours", "covered_hours"] }, { fault_hours: 2, covered_hours: 4 }).unit, "h");
+  // a rule that says it did not run is never "ok", whatever its hours say (CHW-NOLOAD-1 without a load input)
+  for (const status of ["SKIPPED_MISSING_ROLES", "NOT_ASSESSED"]) {
+    const skipped = hook.resultValue({ output_columns: [...F_COLS, "status"] }, { fault_pct: 0, fault_hours: 0, covered_hours: 23.9, status });
+    assert.deepEqual([skipped.status, skipped.value, skipped.coverage, skipped.reason], ["not-assessed", null, 0, status.toLowerCase().replaceAll("_", " ")]);
+  }
+  assert.equal(hook.resultValue({ output_columns: [...F_COLS, "status"] }, { fault_pct: 0, fault_hours: 0, covered_hours: 2, status: "PASS" }).status, "ok");
   const m = hook.resultValue({ output_columns: ["equipment_id", "x", "y"] }, { x: 0, y: 5 });
   assert.deepEqual([m.status, m.value, m.fault, m.column], ["ok", 0, false, "x"]);
 });
