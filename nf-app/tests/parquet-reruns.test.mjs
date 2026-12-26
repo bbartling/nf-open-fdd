@@ -2,7 +2,7 @@
 // handler, a box added later reads its own window, and polls that jitter around the 5 minute marks lose no hours.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
@@ -85,6 +85,33 @@ test("a box added after the first run reads the proof of its whole window", opts
   const dir = store();
   await faultPct(fakeHttp(BOXES.slice(0, 2)), dir, NOW);
   assert.deepEqual(await faultPct(fakeHttp(BOXES), dir, NOW + 3600e3), await faultPct(fakeHttp(BOXES), store(), NOW + 3600e3));
+}));
+
+const partFiles = (dir) => readdirSync(join(dir, "samples"), { recursive: true }).filter((f) => String(f).endsWith(".parquet"));
+
+test("small files are merged: after many runs the count levels off and the hours stay those of a fresh store", opts, () => inStore(async (store) => {
+  const http = fakeHttp(BOXES);
+  const dir = store();
+  const counts = [];
+  const runs = 20, every = 5 * 60e3;
+  for (let i = 0; i < runs; i++) { await faultPct(http, dir, NOW + i * every); counts.push(partFiles(dir).length); }
+  const days = new Set(partFiles(dir).map((f) => String(f).replace(/[/\\][^/\\]+$/, ""))).size;
+  assert.ok(Math.max(...counts) < 8 * days, `at most 7 parts per point and day: ${counts} for ${days} days of points`);
+  assert.deepEqual(readdirSync(join(dir, "tmp")), [], "nothing staged is left behind");
+  const now = NOW + (runs - 1) * every;
+  assert.deepEqual(await faultPct(http, dir, now), await faultPct(http, store(), now));
+}));
+
+test("a load reads the files of its own points only", opts, () => inStore(async (store) => {
+  const dir = store();
+  await faultPct(fakeHttp(BOXES), dir, NOW);
+  // a file of a point no equipment here uses: reading it would fail the run
+  const other = join(dir, "samples", "point_id=u-OTHER-FLOW", "date=2026-11-09");
+  mkdirSync(other, { recursive: true });
+  writeFileSync(join(other, "part-x.parquet"), "not a parquet file");
+  const got = await faultPct(fakeHttp(BOXES), dir, NOW + 3600e3);
+  assert.deepEqual(Object.keys(got).sort(), BOXES);
+  for (const id of BOXES) assert.ok(got[id] > 98, id);
 }));
 
 test("polls that jitter a second around the bucket marks lose no hours, on the first run and the next", opts, () => inStore(async (store) => {

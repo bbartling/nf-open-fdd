@@ -14,7 +14,8 @@
  * Hive columns are point_id and date (UTC). File columns: ts_ms, value, value_text, site_id,
  * equipment_id, role, kind (history|sensor|weather), unit, batch_id. A point id that is not a
  * safe path segment is stored as p-<sha256 32 hex>. Dedupe key is (kind, point_id, ts_ms);
- * the greatest batch_id wins. The window is read from Parquet ONCE per load into TEMP tables (openfdd_window, history,
+ * the greatest batch_id wins. A run adds one file per point and day; once a day's folder holds MAX_PARTS files they are merged into
+ * one, so the file count levels off. A load reads the files of its own points only. The window is read from Parquet ONCE per load into TEMP tables (openfdd_window, history,
  * weather, sensor_history); every rule and timeline query reads those tables, not the files (nf-open-fdd#6: as views,
  * each of ~170 queries per equipment re-read, de-duplicated and pivoted every Parquet file).
  * retentionDays 0 keeps every date; the default is 90.
@@ -28,18 +29,12 @@ const { alignHistory } = require("./history-dedup.js");
 
 const FORMAT = "openfdd.parquet.v1";
 const LAYOUT_VERSION = 1;
+/** Files one point's day may hold before they are merged into one. */
+const MAX_PARTS = 8;
 const PARQUET_TABLES = new Set(["history", "weather", "sensor_history"]);
 
 function sqlStr(value) {
   return "'" + String(value).replace(/'/g, "''") + "'";
-}
-
-function sqlDouble(value) {
-  if (value == null || Number.isNaN(value)) return "NULL";
-  if (value === Infinity) return "CAST('Infinity' AS DOUBLE)";
-  if (value === -Infinity) return "CAST('-Infinity' AS DOUBLE)";
-  if (!Number.isFinite(value)) return "NULL";
-  return String(value);
 }
 
 function pointIdFor(pointId) {
@@ -141,6 +136,17 @@ function enforceRetention(root, days, nowMs = Date.now()) {
   return removed;
 }
 
+const pruned = new Map();   // store -> the retention cutoff this process already applied
+/** Retention walks the whole store. The cutoff moves once a day, so one walk a day is enough, not one per equipment. */
+function pruneOnceADay(root, days, nowMs) {
+  if (!(days > 0)) return 0;
+  const cutoff = retentionCutoffDay(days, nowMs);
+  if (pruned.get(root) === cutoff && fs.existsSync(path.join(root, "samples"))) return 0;
+  const removed = enforceRetention(root, days, nowMs);
+  pruned.set(root, cutoff);
+  return removed;
+}
+
 function pushSample(out, rawId, ts, raw, siteId, equipmentId, role, kind, unit, keepNull) {
   // keepNull: a derived role the run found UNKNOWN at this timestamp is stored as an explicit NULL, so the newer row replaces a value an earlier run wrote
   if (raw === undefined || raw === null || (typeof raw === "number" && Number.isNaN(raw))) { if (!(keepNull && raw === null)) return; }
@@ -198,43 +204,73 @@ function locked(fn) {
   return run;
 }
 
-async function insertBatch(conn, rows, batchId) {
-  await conn.run(`CREATE OR REPLACE TEMP TABLE openfdd_batch (
-    point_id VARCHAR, date VARCHAR, ts_ms DOUBLE, value DOUBLE, value_text VARCHAR,
+const BATCH_COLUMNS = ["ts_ms", "value", "value_text", "site_id", "equipment_id", "role", "kind", "unit", "batch_id"];
+
+async function insertBatch(conn, rows, batchId, parts) {
+  await conn.run(`CREATE OR REPLACE TEMP TABLE openfdd_batch (part INTEGER, ts_ms DOUBLE, value DOUBLE, value_text VARCHAR,
     site_id VARCHAR, equipment_id VARCHAR, role VARCHAR, kind VARCHAR, unit VARCHAR, batch_id VARCHAR)`);
-  for (let i = 0; i < rows.length; i += 80) {
-    const values = rows.slice(i, i + 80).map((r) => `(${[
-      sqlStr(r.point_id), sqlStr(r.date), sqlDouble(r.ts_ms), sqlDouble(r.value),
-      r.value_text == null ? "NULL" : sqlStr(r.value_text), sqlStr(r.site_id), sqlStr(r.equipment_id),
-      sqlStr(r.role), sqlStr(r.kind), sqlStr(r.unit), sqlStr(batchId),
-    ].join(", ")})`).join(", ");
-    await conn.run(`INSERT INTO openfdd_batch VALUES ${values}`);
-  }
+  const app = await conn.createAppender("openfdd_batch", "main", "temp");
+  try {
+    for (const r of rows) {
+      app.appendInteger(parts.get(r.point_id + "\0" + r.date));
+      app.appendDouble(r.ts_ms);
+      if (r.value == null || Number.isNaN(r.value)) app.appendNull(); else app.appendDouble(r.value);
+      if (r.value_text == null) app.appendNull(); else app.appendVarchar(r.value_text);
+      for (const text of [r.site_id, r.equipment_id, r.role, r.kind, r.unit, batchId]) app.appendVarchar(text);
+      app.endRow();
+    }
+    app.flushSync();
+  } finally { app.closeSync(); }
+}
+
+const dayDir = (root, pointId, date) => path.join(root, "samples", `point_id=${pointId}`, `date=${date}`);
+const partsOf = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.endsWith(".parquet")).map((n) => path.join(dir, n)) : []);
+const fileList = (files) => `[${files.map(sqlStr).join(", ")}]`;
+const newBatchId = () => `${Date.now().toString(36)}-${crypto.randomBytes(4).toString("hex")}`;
+
+/** Merge the parts of one point's day into one file, newest batch first. A crash between the rename and the deletes leaves rows twice,
+ *  with the same batch_id: they read as one. */
+async function mergeParts(conn, root, dir, files) {
+  const tmp = path.join(root, "tmp", `merge-${newBatchId()}.parquet`);
+  await conn.run(`COPY (
+    SELECT ts_ms, r.value AS value, r.value_text AS value_text, site_id, equipment_id, role, kind, r.unit AS unit, r.batch_id AS batch_id
+    FROM (SELECT ts_ms, site_id, equipment_id, role, kind,
+        arg_max(struct_pack(value := value, value_text := value_text, unit := unit, batch_id := batch_id), COALESCE(batch_id, '')) AS r
+      FROM read_parquet(${fileList(files)}, union_by_name = true) GROUP BY ts_ms, site_id, equipment_id, role, kind) q
+  ) TO ${sqlStr(tmp)} (FORMAT parquet, COMPRESSION zstd)`);
+  fs.renameSync(tmp, path.join(dir, `part-${newBatchId()}.parquet`));
+  for (const file of files) fs.rmSync(file, { force: true });
 }
 
 async function flushSamples(conn, root, rows, ph = NO_TIMER, conversions = {}) {
   if (!rows.length) return 0;
-  const batchId = `${Date.now().toString(36)}-${crypto.randomBytes(4).toString("hex")}`;
-  await ph.run("parquet.write.batch", () => insertBatch(conn, rows, batchId), { detail: `${rows.length} rows` });
-  const seen = new Set();
-  for (const row of rows) seen.add(row.point_id + "\0" + row.date);
-  const files = ph.begin("parquet.write.files", { detail: `${seen.size} files` });
-  try {
-  for (const key of seen) {
-    const [pointId, date] = key.split("\0");
-    const dir = path.join(root, "samples", `point_id=${pointId}`, `date=${date}`);
-    fs.mkdirSync(dir, { recursive: true });
-    const finalPath = path.join(dir, `part-${batchId}.parquet`);
-    const partial = finalPath + ".partial";
-    await conn.run(`COPY (
-      SELECT CAST(ts_ms AS BIGINT) AS ts_ms, value, value_text, site_id, equipment_id, role, kind, unit, batch_id
-      FROM openfdd_batch
-      WHERE point_id = ${sqlStr(pointId)} AND date = ${sqlStr(date)}
-    ) TO ${sqlStr(partial)} (FORMAT parquet, COMPRESSION zstd)`);
-    fs.renameSync(partial, finalPath);
+  const batchId = newBatchId();
+  const parts = new Map();   // point and day -> number: the folder the one COPY below writes that file into
+  for (const row of rows) {
+    const key = row.point_id + "\0" + row.date;
+    if (!parts.has(key)) parts.set(key, parts.size);
   }
-  } catch (e) { files.fail(e); throw e; }
+  await ph.run("parquet.write.batch", () => insertBatch(conn, rows, batchId, parts), { detail: `${rows.length} rows` });
+  const days = [...parts.keys()].map((key) => dayDir(root, ...key.split("\0")));
+  const files = ph.begin("parquet.write.files", { detail: `${days.length} files` });
+  const staged = path.join(root, "tmp", `batch-${batchId}`);
+  try {
+    fs.mkdirSync(path.join(root, "tmp"), { recursive: true });
+    await conn.run(`COPY (SELECT part, CAST(ts_ms AS BIGINT) AS ts_ms, ${BATCH_COLUMNS.slice(1).join(", ")} FROM openfdd_batch)
+      TO ${sqlStr(staged)} (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (part))`);
+    for (const folder of fs.readdirSync(staged)) {
+      const dir = days[Number(folder.slice("part=".length))];
+      fs.mkdirSync(dir, { recursive: true });
+      fs.readdirSync(path.join(staged, folder)).forEach((name, i) => fs.renameSync(path.join(staged, folder, name), path.join(dir, `part-${batchId}-${i}.parquet`)));
+    }
+  } catch (e) { files.fail(e); throw e; } finally { fs.rmSync(staged, { recursive: true, force: true }); }
   files.end();
+  await ph.run("parquet.merge", async () => {
+    for (const dir of days) {
+      const held = partsOf(dir);
+      if (held.length >= MAX_PARTS) await mergeParts(conn, root, dir, held);
+    }
+  });
   ph.run("parquet.write.checkpoint", () => {
     const doc = loadCheckpoint(root);
     // values written with another conversion are not coverage of this one
@@ -267,9 +303,38 @@ function equipKey(siteId, equipmentIds) {
   return siteId ? `(site_id = ${sqlStr(siteId)} AND ${eq})` : eq;
 }
 
-async function viewWindow(conn, root, fromMs, toMs, ph = NO_TIMER, equipmentIds = null, siteId = "") {
+/** The stored files of these raw point ids between two UTC dates. */
+function filesOf(root, rawIds, d0, d1) {
+  const out = [];
+  for (const id of new Set(rawIds)) {
+    const pointDir = path.join(root, "samples", `point_id=${pointIdFor(id)}`);
+    if (!fs.existsSync(pointDir)) continue;
+    for (const name of fs.readdirSync(pointDir)) {
+      const date = name.slice("date=".length);
+      if (name.startsWith("date=") && date >= d0 && date <= d1) out.push(...partsOf(path.join(pointDir, name)));
+    }
+  }
+  return out;
+}
+
+/** Every point id this load may be stored under, or null when its bindings are unknown (then every file is read). */
+function storedIds(input, cols, equipmentIds) {
+  if (!input.pointIds) return null;
+  const roles = (columns) => (columns || []).map((c) => c.name).filter((n) => n !== "equipment_id" && n !== "timestamp_utc");
+  const bound = (role, owners) => (input.pointIds[role] ? [input.pointIds[role]] : owners.map((o) => `${o}~${role}`));
+  return [
+    ...roles(cols.history).flatMap((role) => bound(role, equipmentIds)),
+    ...roles(cols.weather).flatMap((role) => bound(role, ["weather"])),
+    ...(input.sensorSeries || []).map((s) => s.uuid),
+    ...(input.sensorHistory || []).map((s) => s.series_id),
+  ].filter(Boolean);
+}
+
+async function viewWindow(conn, root, fromMs, toMs, ph = NO_TIMER, equipmentIds = null, siteId = "", rawIds = null) {
   await dropOldInputViews(conn);
-  const files = ph.run("parquet.list_files", () => parquetFiles(root));
+  const d0 = utcDate(fromMs);
+  const d1 = utcDate(toMs > fromMs ? toMs - 1 : fromMs);
+  const files = ph.run("parquet.list_files", () => (rawIds ? filesOf(root, rawIds, d0, d1) : parquetFiles(root)));
   if (!files.length) {
     await conn.run(`CREATE OR REPLACE TEMP TABLE openfdd_window AS
       SELECT * FROM (SELECT
@@ -279,9 +344,6 @@ async function viewWindow(conn, root, fromMs, toMs, ph = NO_TIMER, equipmentIds 
         NULL::VARCHAR AS unit, NULL::VARCHAR AS batch_id) WHERE false`);
     return;
   }
-  const d0 = utcDate(fromMs);
-  const d1 = utcDate(toMs > fromMs ? toMs - 1 : fromMs);
-  const glob = path.join(root, "samples", "**", "*.parquet");
   // only this load's equipment (plus weather): the table then holds one equipment's window, not the whole site's.
   // Weather rows (equipment '') key on site: with a site id, its own rows plus site-less ones (site_id '', the fallback
   // viewWeather uses only when the site has none); with no site id, every weather row, as before.
@@ -302,7 +364,7 @@ async function viewWindow(conn, root, fromMs, toMs, ph = NO_TIMER, equipmentIds 
       SELECT kind, site_id, equipment_id, point_id, role, ts_ms,
         arg_max(struct_pack(date := date, value := value, value_text := value_text,
           unit := unit, batch_id := batch_id), COALESCE(batch_id, '')) AS r
-      FROM read_parquet(${sqlStr(glob)}, hive_partitioning = true, union_by_name = true)
+      FROM read_parquet(${fileList(files)}, hive_partitioning = true, hive_types_autocast = false, union_by_name = true)
       WHERE CAST(date AS VARCHAR) >= ${sqlStr(d0)} AND CAST(date AS VARCHAR) <= ${sqlStr(d1)}
         AND ts_ms >= ${Math.trunc(fromMs)} AND ts_ms < ${Math.trunc(toMs)}
       GROUP BY kind, site_id, equipment_id, point_id, role, ts_ms
@@ -402,15 +464,6 @@ async function loadWindow(conn, api, pack, input, cfg, helpers) {
   const samples = ph.run("parquet.samples", () => samplesFromInput(input));
   // the write lock is process-wide: a run that never releases it makes every later run wait here
   const wait = ph.begin("parquet.lock_wait", { always: true });   // the prime stall suspect: always name it
-  await ph.run("parquet.sync", () => locked(async () => {
-    wait.end();
-    ph.run("parquet.layout", () => ensureLayout(root));
-    ph.run("parquet.prune", () => enforceRetention(root, days, cfg.nowMs), { detail: `${days} days` });
-    await flushSamples(conn, root, samples, ph, input.conversions);
-  }));
-  const fromMs = Number(input.window && input.window.from);
-  const toMs = Number(input.window && input.window.to);
-  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) throw new Error("duckdb parquet load needs input.window {from, to} epoch ms");
   const equipmentIds = [];
   const seenEquip = new Set();
   for (const row of input.history || []) {
@@ -419,8 +472,18 @@ async function loadWindow(conn, api, pack, input, cfg, helpers) {
   }
   if (!equipmentIds.length && input.equipId) equipmentIds.push(String(input.equipId));
   const siteId = input.siteId ? String(input.siteId) : "";   // "" (no site known): equipment-only key, as before
-  await ph.run("parquet.view.window", () => viewWindow(conn, root, fromMs, toMs, ph, equipmentIds, siteId));
   const cols = helpers.tableColumns(pack, input);
+  const fromMs = Number(input.window && input.window.from);
+  const toMs = Number(input.window && input.window.to);
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) throw new Error("duckdb parquet load needs input.window {from, to} epoch ms");
+  // the window is read under the same lock: a merge by another load must not delete a file between listing and reading it
+  await ph.run("parquet.sync", () => locked(async () => {
+    wait.end();
+    ph.run("parquet.layout", () => ensureLayout(root));
+    ph.run("parquet.prune", () => pruneOnceADay(root, days, cfg.nowMs), { detail: `${days} days` });
+    await flushSamples(conn, root, samples, ph, input.conversions);
+    await ph.run("parquet.view.window", () => viewWindow(conn, root, fromMs, toMs, ph, equipmentIds, siteId, storedIds(input, cols, equipmentIds)));
+  }));
   await ph.run("parquet.view.history", () => viewHistory(conn, cols.history || [], equipmentIds, helpers.quoteId, siteId, input.pointIds));
   await ph.run("parquet.view.weather", () => viewWeather(conn, cols.weather || [], helpers.quoteId, siteId, input.pointIds));
   await ph.run("parquet.view.sensor", () => viewSensor(conn, equipmentIds, siteId));

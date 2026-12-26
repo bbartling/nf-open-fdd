@@ -227,6 +227,12 @@ test("legacy result history in a rule plot is cut at its % to h output boundary"
   assert.match(note, /fault in 1 of 2/);
 });
 
+test("sensor fault view: every temperature, humidity and pressure sensor the sweeps check can be the worst one", () => {
+  const swept = new Set(Object.values(catalog.sensor_sweep_roles).flat().filter((r) => /temperature|humidity|static_pressure/.test(r)));
+  const view = load().get("RCX_VIEWS").find((v) => v.id === "fdd-sensor-fault");
+  assert.deepEqual([...swept].filter((r) => ![...view.roles.optional].includes(r)), [], "a box discharge sensor was left out");
+});
+
 test("sensor fault view: the worst sensor of the scope, always the four SV lanes (Range, Rate, Spike, Stale)", async () => {
   const a = pt("a", "good"), b = pt("b", "bad");
   const good = Array.from({ length: 8 }, (_, i) => [i * H, 70 + i]);

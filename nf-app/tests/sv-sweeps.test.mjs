@@ -183,7 +183,9 @@ test("all five sweeps return separate rows and timelines for same-role sensors",
       const a = await pg.query(rule);
       assert.equal(a.length, 2, `${rule} returns both series`);
       assert.deepEqual(new Set(a.map((row) => row.sensor_role)), new Set(["discharge_air_temperature"]), `${rule} keeps role descriptive`);
-      assert.ok(a.every((row) => Number(row.covered_hours) > 0), `${rule} reports per-series coverage`);
+      // a quarter of an hour is too short to call a sensor flat: SV-FLATLINE compares over an hour and does not judge it
+      assert.ok(a.every((row) => (Number(row.covered_hours) > 0) === (rule !== "SV-FLATLINE")), `${rule} reports per-series coverage`);
+      if (rule === "SV-FLATLINE") continue;
       const timelines = await pg.timeline(rule);
       assert.ok(timelines.some((row) => row.series_id === "series-fault"), `${rule} timeline has fault sensor`);
       assert.ok(timelines.some((row) => row.series_id === "series-healthy"), `${rule} timeline has healthy sensor`);
