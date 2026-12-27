@@ -2,7 +2,7 @@
   "core": {
     "repo": "bbartling/open-fdd",
     "version": "5.2.2",
-    "commit": "00f2bd31610279a162bf54b0747ca45c993dde28"
+    "commit": "5d330b7106b95d5e2d9fab8c22613ac24512128c"
   },
   "files": {
     "nf-app/rules/analytics/anomaly_series_coverage.sql": "1a75f97903f6978bc8624edb1678be27a79018b6aa3a30ebc349bbbb2ea7acc9",
@@ -64,14 +64,14 @@
     "nf-app/rules/analytics/zone_comfort.sql": "223f4a13580f9b41e7e64acced94cb8f307e9c266b4e75508f5b8da14c171959",
     "nf-app/rules/analytics/zone_percentile_band.sql": "4b07d95a51729967d8b3460ecc68ff3501d5fc66d1d9a8c33730121a6b52dc98",
     "nf-app/rules/analytics/zone_satisfied_fraction.sql": "cf42313dbaaa685371754facaa7beafbbf8e7ad35a7dd36a8fd96f9194266523",
-    "nf-app/rules/pack-postgres.json": "bce62d199e4a375572ece44ae524cf43feecd29474018e725310ec8377ffaa17",
+    "nf-app/rules/pack-postgres.json": "4f8c8adee6e8fe335224e0a00ecf83358a03f0a9e0e42275157ae6ba094d3f05",
     "nf-app/static/fdd-catalog.json": "d13eb0d52249cc79b6187d886a109c7e1704efc0e28fe931679dcae983427be8",
     "nf-app/static/motor-roles.js": "7aa2e2f1bcee293e2795fbbd6b07ae9df49685392acf097569fc4cb2a6d874d8",
     "nf-app/static/plot-spec-data.js": "824dc35ba7999d474ac7dc2bf285a1feb637d15e14e5ebf3285fb8f1c5083803",
     "nf-app/static/roles/openfdd-roles.json": "deeaf9fb94a219c88f9063810e07a85f5b7a57863ef9c823d563a67de6fd71b7",
     "nf-app/static/roles/role-binding.json": "0a88d39468a8acd9d74720558ebdb0cc9db9a76bf4c79dd3e3ef8cfe1b835f3b",
     "nf-app/static/roles/roles.sha256": "a515b61028cd954db92b15b44b849c030d9ad7fe4f021aaca598901fd69c0118",
-    "nf-app/tests/fixtures/role-limit-overrides.json": "7d38eba5e5709eaa2284bf1f32f58879e1a07701d208184512958bf1d37ee9b3",
+    "nf-app/tests/fixtures/role-limit-overrides.json": "6a4067c95fe1323ea196f1b2ad24fafe8c7403234c97e22e4ef571ce561159fd",
     "nf-app/tests/fixtures/role-limit-pack-v1.json": "9bec41621a1fbeb17188840f48ff48d513fdc5f281653f4d2d201006de3ddea9",
     "nf-app/timescale/core.sql": "9734356138e7fccb10e64e1597dc51cfb4ab3d6c900d7377e05973cacda3a959",
     "open_fdd/data/analytics_fragments.json": "08576865bee1be832a2b167619948eda8f4f38bea8f539a5f63597a6be8b5132",
@@ -79,7 +79,7 @@
     "open_fdd/data/legacy_pandas_columns.json": "27ac86b2bd58cca0214dc438e60a848731aeee64922940168398c79d4559a7a6",
     "open_fdd/data/motor_roles.json": "351df4936c4c1b9fb3045396a7d45c0b83e4b54abcd3c9064b3efd598f21c5ee",
     "open_fdd/data/openfdd-roles.json": "4b55c127f682c4423fa8a3e2c2d9c716e4273a54e5cd78bce6d481e3967e4c46",
-    "open_fdd/data/pack-postgres.json": "bce62d199e4a375572ece44ae524cf43feecd29474018e725310ec8377ffaa17",
+    "open_fdd/data/pack-postgres.json": "4f8c8adee6e8fe335224e0a00ecf83358a03f0a9e0e42275157ae6ba094d3f05",
     "open_fdd/data/palette.json": "0b62e33d733b0b550f4f0442f7fe972effe4da5241f4cce2b165382b3b118427",
     "open_fdd/data/pandas_column_aliases.json": "e0cc92d6736c506a38ee69c14695bd3c0157638f983c350aee67c1fc8155eb11",
     "open_fdd/data/parity_contract.json": "062185016c84e8268ca7563f0b44d20c846ee5778a6c8d8a4cf4691db8ab11e6",
@@ -95,7 +95,7 @@
     "open_fdd/data/sensor_sweep_band_sql.json": "a27ef0a10596540d32f19077c575711092b9938f5b5eba8d149be95a5a3bdde2",
     "open_fdd/data/sensor_sweep_limits.json": "c4e506e67db969277bf17ab0be864f46a02353034ca1c78e0e4d6a8e8d7ac05b",
     "open_fdd/data/sensor_sweep_roles.json": "5e88e63ce19b94d1093f2c83d9313a532972434186e203bd14e4e02f845dc53b",
-    "open_fdd/data/sql_fragments.json": "0da86aa6aac4225ad9e7f5d2b2f84acc351d809cc3fefb3ee56e4388e5afc5b7",
+    "open_fdd/data/sql_fragments.json": "3dbcb4c362fd1dc37d8d68b7de8468950a011ed840409ed8284be007c8e7ecf0",
     "open_fdd/data/sv_flatline_control_map.json": "f985e71986bfc6fb2b3271d18073b4a160f9b8d5d536055605d7e421f713a8c7",
     "open_fdd/data/tuning_catalog.json": "368bc4158c60cd5667b487ae82594108df56e8cca30e0b23e68c57ddb5efc81b",
     "open_fdd/data/unit_factors.json": "dd5c92eb0dd1e11b53722fc6286bd713e881d6b0b5a0fd7c1c3280cef34fb75f",
