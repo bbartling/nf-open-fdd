@@ -2,7 +2,7 @@
   "core": {
     "repo": "bbartling/open-fdd",
     "version": "5.2.2",
-    "commit": "1a9f339cd9aa23c43a66c1dc8d8b04579ba84286"
+    "commit": "f4af14732d9b0d1a78bdd917b22853234acbade2"
   },
   "files": {
     "nf-app/rules/analytics/anomaly_series_coverage.sql": "1a75f97903f6978bc8624edb1678be27a79018b6aa3a30ebc349bbbb2ea7acc9",
@@ -111,7 +111,7 @@
     "open_fdd/nf/rules.py": "2b8ca68b3c7bd939bdbe52a624d80f2e051a6036750407ad488dc5c246704944",
     "open_fdd/nf/units.py": "0cb9870af951fe70f5ffd3702e3a54c1dc4dec37dc63ce6970a19bf85530d44a",
     "tests/fixtures/coil_perf_cases.json": "bc530e9c20e41acb05422b8b33af12abb73dad51e6d97e84c004e66025a64214",
-    "tests/fixtures/cross_sensor_cases.json": "42c916ba875463504167a9ac6f47a70981a3f820e32e30677ee2a0f7dac2abcb",
+    "tests/fixtures/cross_sensor_cases.json": "520ef5a6e14f125bad58ad6634451ec8f138d5cf263996a2f6f8cc64d2c86a59",
     "tests/fixtures/filter_load_cases.json": "86008fc3fa099564ef3784570166006d7f0d80407d93e75ef058189f09f690a8",
     "tests/fixtures/hw_oat1_cases.json": "7a3f78227503143c5bfd9bea3a47e7d0e3893026406a5e61f838e8df78e80d73",
     "tests/fixtures/plot_spec/cases.json": "adfcb5873e5831f8afe051d0a08e1c7adffaeea76b7d9f48e2811b685e3896a1",
