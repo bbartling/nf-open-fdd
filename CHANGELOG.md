@@ -4,7 +4,7 @@ The plugin's app line (`VERSION`, `nf-app/package.json`, tags `vX.Y.Z`). The rul
 [bbartling/open-fdd](https://github.com/bbartling/open-fdd); `core-pin.json` records which core release this plugin ships.
 Entries before 5.1.0 are in the core repository's changelog (the plugin lived there through 5.0.23).
 
-## 5.2.2 - unreleased
+## 5.2.2 - 2026-12-27
 
 - **App 5.2.2: faults come back on TimescaleDB sites.** In 5.2.0 and 5.2.1 a rule that needs the air handler's run proof or the weather could report PASS with 0 hours, because no two devices are polled at the same instant (#49). The core's alignment step now runs after the load on both engines: source timestamps stay, a value from another device is carried forward at most one hour (weather 25 minutes), and rows only another device wrote are dropped. It also covers devices polled at different rates, such as a box every minute beside an air handler every 5 minutes.
 - **DuckDB: boxes keep the air handler's run proof after the first run.** The fan status is stored once per box that borrows it, but only the last box written could read it back. From the second run on the others lost hours or changed from FAULT to PASS. In 5.2.1 too. No repair step: the next run reads the stored samples correctly, and may read the full window once.
@@ -33,7 +33,7 @@ Entries before 5.1.0 are in the core repository's changelog (the plugin lived th
 - **VAV discharge temperatures are checked by the sensor sweeps again:** SV-RANGE, SV-FLATLINE, SV-SPIKE, SV-STALE and SV-RATE.
 - **A derived role is never bound from a point's tags, and a role's custom markers are required (#48).** A hot-water pressure sensor filled `hot_water_reset_request_count`. Rules and charts share the fix.
 - **Two rules stay away on VAV boxes, on purpose.** Before 5.2.0 VAV-AHU-LEAVE compared a box's discharge sensor with itself, and FCU-HTG-COIL judged boxes as fan coils. Their PASS rows meant nothing.
-- **Core pin: open-fdd 5.2.2 release candidate.**
+- **Core pin: open-fdd v5.2.2 at `5d61518e` (the `v5.2.2` release).**
 
 ## 5.2.1 - 2026-12-24
 
