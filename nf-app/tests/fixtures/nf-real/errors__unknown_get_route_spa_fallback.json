@@ -7,6 +7,10 @@
  "response": {
   "status": 200,
   "contentType": "text/html",
+  "headers": {
+   "cache-control": "max-age=300,public, must-revalidate",
+   "etag": "etag-c02b4682"
+  },
   "body": {
    "$kind": "spa-html",
    "$prefix": "<!DOCTYPE html>"

@@ -37,8 +37,8 @@ for (const role of ["anonymous", "viewer", "owner"]) {
   for (const [what, method, route, body] of READS) {
     test(`${role}: read ${what}`, { skip: needs(role) }, async () => {
       const { status } = await call(method, route, { auth: AUTH[role], body, step: what });
-      // NF 3.10 gives platform info to anyone, also with the login on; deploy/nf-caddy hides it
-      if (role === "anonymous") assert.ok(refused(status) || (what === "platform info" && status === 200), `anonymous got ${status}`);
+      // no login: NF gives platform info to anyone; behind deploy/nf-caddy the points are open too, for the wall display. Nothing else is.
+      if (role === "anonymous") assert.ok(refused(status) || (["platform info", "points"].includes(what) && status === 200), `anonymous got ${status}`);
       else assert.equal(status, 200);
     });
   }

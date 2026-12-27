@@ -493,7 +493,13 @@ def version_info(start: Path) -> dict:
     """{version, commit, dirty, deployed} for the app's static/version.json: the repo's VERSION
     file (searched upward from the manifest) and the git commit the files come from."""
     root = next((d for d in [start.resolve(), *start.resolve().parents] if (d / "VERSION").is_file()), None)
-    version = (root / "VERSION").read_text(encoding="utf-8").strip() if root else "0.0.0"
+    package = start / "package.json"    # the app folder installed on its own: its package carries the same version
+    if root:
+        version = (root / "VERSION").read_text(encoding="utf-8").strip()
+    elif package.is_file():
+        version = json.loads(package.read_text(encoding="utf-8")).get("version") or "0.0.0"
+    else:
+        version = "0.0.0"
 
     def git(*args: str) -> str:
         try:
@@ -1957,6 +1963,10 @@ SCHEMA_REMEDY = ("install a PostgreSQL client (psql) and set NF_TIMESCALE_PREFLI
 RETIRED_ENGINES = {"sqlite", "pglite"}
 
 
+#: What the hooks that need TimescaleDB (history, tuning) answer on an install that has no Timescale connection.
+TIMESCALE_ONLY_ERROR = "Timescale connection settings not found"
+
+
 def retired_engine_message(engine: str) -> str:
     return (f'engine option "{engine}" was removed in 5.0.22. Set the app option engine to "duckdb" '
             '(single site) or "timescale".')
@@ -2694,6 +2704,9 @@ def cmd_doctor(c, m: dict, now: datetime.datetime | None = None, environ=None) -
             line("PASS" if h.get("mode") == ON_REQUEST else "WARN", f"hook {h['id']}", "never run")
             continue
         text = run_error_text(last)
+        if TIMESCALE_ONLY_ERROR in f"{result_failure(last) or ''} {text or ''}" and not timescale_selected(a):
+            line("PASS", f"hook {h['id']}", "not used: it needs TimescaleDB and this install runs on DuckDB without one")
+            continue
         stale = scheduled_success_gap(h, runs.get("runs") or [], now or datetime.datetime.now(datetime.timezone.utc))
         if last.get("state") == "STATE_SUCCESS" and not result_failure(last):
             line("FAIL" if stale else "PASS", f"hook {h['id']}", stale or f"last run {last['state']}")

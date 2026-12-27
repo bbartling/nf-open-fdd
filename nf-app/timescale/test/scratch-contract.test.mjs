@@ -113,7 +113,8 @@ test("scratch DDL prepares and executes every PostgreSQL rule with SI fixtures",
         assert.deepEqual(rule.output_columns, ["equipment_id", "series_id", "sensor_role", "fault_hours", "covered_hours"], ruleId);
         assert.equal(result.rows.length, 2, `${ruleId} must return one row for each of two same-role sensors`);
         assert.deepEqual(result.rows.map((row) => row.series_id).sort(), ["sensor-1", "sensor-2"]);
-        assert.ok(result.rows.every((row) => Number(row.covered_hours) > 0), `${ruleId} must report per-sensor coverage`);
+        // ten minutes of samples are too few to call a sensor flat: SV-FLATLINE compares over an hour and does not judge them
+        assert.ok(result.rows.every((row) => (Number(row.covered_hours) > 0) === (ruleId !== "SV-FLATLINE")), `${ruleId} must report per-sensor coverage`);
       }
     } catch (error) {
       throw new Error(`${ruleId} failed against the canonical scratch contract: ${error.message}`, { cause: error });

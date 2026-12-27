@@ -4,6 +4,37 @@ The plugin's app line (`VERSION`, `nf-app/package.json`, tags `vX.Y.Z`). The rul
 [bbartling/open-fdd](https://github.com/bbartling/open-fdd); `core-pin.json` records which core release this plugin ships.
 Entries before 5.1.0 are in the core repository's changelog (the plugin lived there through 5.0.23).
 
+## 5.2.2 - 2026-12-27
+
+- **App 5.2.2: faults come back on TimescaleDB sites.** In 5.2.0 and 5.2.1 a rule that needs the air handler's run proof or the weather could report PASS with 0 hours, because no two devices are polled at the same instant (#49). The core's alignment step now runs after the load on both engines: source timestamps stay, a value from another device is carried forward at most one hour (weather 25 minutes), and rows only another device wrote are dropped. It also covers devices polled at different rates, such as a box every minute beside an air handler every 5 minutes.
+- **DuckDB: boxes keep the air handler's run proof after the first run.** The fan status is stored once per box that borrows it, but only the last box written could read it back. From the second run on the others lost hours or changed from FAULT to PASS. In 5.2.1 too. No repair step: the next run reads the stored samples correctly, and may read the full window once.
+- **DuckDB: polls a second early or late lose no hours.** Two samples could land in one 5-minute bucket and none in the next, which ended a fault. One empty bucket between two filled ones now takes the value before it. A longer gap stays a gap.
+- **DuckDB runs take about half the time, and the history folder stops growing without end.** A run read every stored file of the site again for each box, and added about one small file per point each time. It reads the box's own files now and merges small ones. Twenty boxes: 65 to 35 s for the first run and 75 to 35 s for the second on a slow machine; 37 runs leave 190 files instead of 3,480. Stored history stays readable; nothing to do.
+- **A silent point is neither a pass nor a fault (core).** A setpoint, sensor, command or run proof counts for an hour after its last sample; after that the rule shows less covered time. A sensor that stopped used to give a whole day of "OK". This includes a setpoint that is mapped and sent nothing in the window.
+- **CHW-NOLOAD-1 is "not assessed" on a chiller without a load input.** The rule was skipped and still stored as OK, on every chiller.
+- **A rule never passes a unit it did not see run** (core). FC1 said OK, 0 h, when the duct pressure sensor had stopped before the fan started. The same held for FC2 to FC13, XS-MIX, VAV-4, COIL-PERF and FILTER-LOAD. They are "not assessed" now, and the reason names the input that sent nothing while the equipment ran.
+- **VAV-7 no longer calls healthy boxes stuck on TimescaleDB** when points are read every minute (core).
+- **SV-FLATLINE finds a stuck sensor that reports every 31 to 60 minutes** (core). It said OK.
+- **The app shows a rule's own fault hours.** It took the percent, which is of the time the rule could judge, times the whole window: 1.6 h of fault showed as 24 h when an input was silent most of the day.
+- **Fewer false faults (core).** A silent occupancy point is no longer "occupied" (ZONE-TEMP-SP, ZONE-RH, ZONE-CO2-HI, VAV-1), a slow or silent airflow sensor is no "fixed flow" (VAV-7), and a healthy sensor that shows half degrees or whole percent is not "flat" (SV-FLATLINE).
+- **ECON-3, ECON-6 and ECON-7 without web weather are "not assessed"** (core). They were stored as OK.
+- **OAT-METEO without web weather is "not assessed" on DuckDB.** It compared the local sensor with itself and said OK.
+- **Files a killed DuckDB run left in the store's `tmp` folder are removed** by the next run once they are an hour old.
+- **Two processes can share one DuckDB store.** A lock file keeps one from merging files the other is reading. The lock of a killed run is taken over at once, or after a silent minute when it ran in another container or on another machine; a run that is paused or busy keeps its own. The clocks of two machines need not agree.
+- **Analytics has a worst-sensor chart for the whole site.** Fault detection keeps the one for the picked equipment. Both rank by the fault hours of all five sensor checks, stuck sensors (SV-FLATLINE) included, and every sensor the checks read, airflow included.
+- **DuckDB reads the last value of each 5 minutes, not the average.** Points polled every 1 to 4 minutes gave values they never had, such as 41.2 from a sensor that shows whole percent or 0.4 from a fan status. TimescaleDB always read real values. Points polled every 5 minutes or slower do not change. One odd value now stands for 5 minutes, so SV-RANGE, SV-SPIKE and SV-RATE can show a short fault that TimescaleDB, which keeps every reading, does not confirm.
+- **A rule without a result says why:** the input that sent nothing in the window or while the equipment ran, the silent fan status of the air handler, the equipment being off, or too little data. It always said "equipment off the whole window".
+- **A result says when web weather stood in for a silent outdoor air sensor** (ECON-4, OA-1 and the others that read outdoor air).
+- **The rule chart says that its result can hold up to an hour more** than the drawn lane, which ends at the last sample.
+- **An app folder installed on its own names its version.** The header said 0.0.0.
+- **The worst-sensor chart includes box discharge sensors** and condenser water temperatures.
+- **PID-HUNT-1 judges VAV boxes** on the run proof of their air handler (core). It was not assessed on every box.
+- **Doctor passes on a healthy DuckDB install** when the dashboard once asked the `history` or `tuning` hook, which need TimescaleDB.
+- **VAV discharge temperatures are checked by the sensor sweeps again:** SV-RANGE, SV-FLATLINE, SV-SPIKE, SV-STALE and SV-RATE.
+- **A derived role is never bound from a point's tags, and a role's custom markers are required (#48).** A hot-water pressure sensor filled `hot_water_reset_request_count`. Rules and charts share the fix.
+- **Two rules stay away on VAV boxes, on purpose.** Before 5.2.0 VAV-AHU-LEAVE compared a box's discharge sensor with itself, and FCU-HTG-COIL judged boxes as fan coils. Their PASS rows meant nothing.
+- **Core pin: open-fdd v5.2.2 at `5d61518e` (the `v5.2.2` release).**
+
 ## 5.2.1 - 2026-12-24
 
 - **App 5.2.1: fixes from the first run on a real NF.** Results can change on sites with on/off valves, dampers or fans (next line), with several points for one role, or with equipment that has no `siteRef`.

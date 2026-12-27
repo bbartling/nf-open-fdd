@@ -31,7 +31,7 @@ for (const kind of ["duckdb"]) {
         if (typeof c.expect === "string") {
           assert.equal(row.assessment, c.expect);
           assert.equal(row.fault_hours, null);
-          assert.equal(row.covered_hours, 0);
+          assert.equal(c.expect === "no_active_time" ? row.active_hours : row.covered_hours, 0);    // off is known time, not judged time
         } else {
           assert.equal(row.assessment, "assessed");
           assert.ok(Math.abs(row.fault_hours - c.expect) < 1e-5, `fault_hours ${row.fault_hours}, want ${c.expect}`);

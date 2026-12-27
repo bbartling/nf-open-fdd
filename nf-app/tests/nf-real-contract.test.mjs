@@ -346,7 +346,19 @@ test("installer routes: PATCH, hooks, restart, dependencies and file upload shap
   assert.deepEqual(JSON.parse(text), fileRec.body);
 });
 
-test("recordings may include response headers", () => {
+test("recordings include response headers: NF sets cache headers on static files only", () => {
   const headers = fx("point_updates__data").response.headers || {};
   assert.equal(headers["cache-control"], "no-store");
+  assert.match(fx("errors__unknown_get_route_spa_fallback").response.headers["cache-control"], /max-age=300/);
+  for (const id of ["platform__info", "point_query__default_layer_page", "point_data__window_300s"]) assert.deepEqual(fx(id).response.headers, {}, id);
+});
+
+test("analytics sql_grid: the answer travels in the run's events, returnValue stays empty", () => {
+  const rec = fx("hook_runs__open-fdd__analytics__sql_grid");
+  assert.equal(rec.request.startedBy.body.tool, "sql_grid");
+  const result = rec.response.body.runs[0].results[""];
+  assert.equal(result.state, "STATE_SUCCESS");
+  assert.equal(result.returnValue, "");
+  assert.equal(typeof result.events[0].message, "string");
+  assert.ok(Object.keys(rec.answerMessageParsed).length > 0);
 });
