@@ -129,12 +129,11 @@ test("two processes never hold one store at once, and a killed one's lock is tak
   const dir = mkdtempSync(join(tmpdir(), "openfdd-lock-"));
   try {
     writeFileSync(join(dir, "store.lock"), "killed");
-    utimesSync(join(dir, "store.lock"), new Date(Date.now() - 120e3), new Date(Date.now() - 120e3));
     const code = `const fs = require("node:fs"), f = ${JSON.stringify(join(dir, "inside"))};
       const { withStoreLock } = require(${JSON.stringify(require.resolve("../hooks/lib/duckdb-parquet.js"))});
       (async () => { for (let i = 0; i < 10; i++) await withStoreLock(${JSON.stringify(dir)}, async () => {
         fs.writeFileSync(f, "x", { flag: "wx" });          // fails when another process is inside
-        await new Promise((r) => setTimeout(r, 10)); fs.rmSync(f); }); })().catch((e) => { console.error(e); process.exit(1); });`;
+        await new Promise((r) => setTimeout(r, 10)); fs.rmSync(f); }, 2000); })().catch((e) => { console.error(e); process.exit(1); });`;
     await Promise.all([1, 2, 3].map(() => promisify(execFile)(process.execPath, ["-e", code])));
     assert.deepEqual(readdirSync(dir), [], "no lock is left");
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -162,16 +161,36 @@ test("a lock belongs to a living process, however quiet, and to nobody once that
   } finally { child.kill("SIGKILL"); rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("the clock of another machine does not matter: a lock that is still touched is never taken", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "openfdd-lock-")), file = join(dir, "store.lock");
+  const { withStoreLock } = require("../hooks/lib/duckdb-parquet.js");
+  try {
+    for (const off of [-3600e3, 0, 3600e3]) {                          // the owner's clock is an hour behind, right, an hour ahead
+      writeFileSync(file, `elsewhere ${off} 1 x`);
+      const touch = () => { const t = new Date(Date.now() + off); utimesSync(file, t, t); };
+      touch();
+      const beat = setInterval(touch, 200);
+      let inside = false;
+      const waiting = withStoreLock(dir, async () => { inside = true; }, 1500);
+      await new Promise((r) => setTimeout(r, 4000));
+      assert.equal(inside, false, `clock ${off} ms off: the living owner keeps the store`);
+      clearInterval(beat);
+      const from = Date.now();
+      await waiting;
+      assert.ok(Date.now() - from < 4000, `clock ${off} ms off: a silent owner is replaced`);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("many processes that find a dead lock at once: one owner at a time", async () => {
   const code = `const fs = require("node:fs"), dir = process.argv[1]; while (Date.now() < +process.argv[2]);
     require(${JSON.stringify(require.resolve("../hooks/lib/duckdb-parquet.js"))}).withStoreLock(dir, async () => {
       fs.writeFileSync(dir + "/inside", "x", { flag: "wx" }); await new Promise((r) => setTimeout(r, 40)); fs.rmSync(dir + "/inside");
-    }).catch((e) => { console.error(e); process.exit(1); });`;
+    }, 1500).catch((e) => { console.error(e); process.exit(1); });`;
   for (let round = 0; round < 8; round++) {
     const dir = mkdtempSync(join(tmpdir(), "openfdd-lock-"));
     try {
       writeFileSync(join(dir, "store.lock"), "killed");
-      utimesSync(join(dir, "store.lock"), new Date(Date.now() - 120e3), new Date(Date.now() - 120e3));
       const at = String(Date.now() + 500);
       await Promise.all([1, 2, 3, 4].map(() => promisify(execFile)(process.execPath, ["-e", code, dir, at])));
       assert.deepEqual(readdirSync(dir), []);

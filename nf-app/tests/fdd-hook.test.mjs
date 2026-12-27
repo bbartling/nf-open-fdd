@@ -885,11 +885,11 @@ test("fdd hook: a VAV's run proof is its AHU's fan status (airRef); a VAV with n
 test("a rule without covered time names the input that sent nothing, and says \"off\" only when the equipment was off", async () => {
   const { windowContents, noCoveredTimeReason } = require("../hooks/lib/fdd-report.js");
   const rule = { required: ["cooling_valve_position_command"], optional: ["weather_service_air_temperature", "supply_fan_command", "operating_status"] };
-  const why = async (row, bound = { cooling_valve_position_command: {} }) => {
+  const why = async (row, bound = { cooling_valve_position_command: {} }, proof = null) => {
     const seen = [];
     const contents = await windowContents({ exec: async (sql) => { seen.push(sql); return [row]; } }, "AHU'1", [...rule.required, ...rule.optional]);
     assert.match(seen[0], /equipment_id = 'AHU''1'$/); assert.match(seen[0], /COUNT\("weather_service_air_temperature"\) FROM weather/);
-    return noCoveredTimeReason(rule, bound, contents);
+    return noCoveredTimeReason(rule, bound, contents, proof);
   };
   const all = { ran: 1, cooling_valve_position_command: 9, weather_service_air_temperature: 9, supply_fan_command: 9, operating_status: 9 };
   assert.match(await why({ ...all, cooling_valve_position_command: 0 }), /no readings .* cooling_valve_position_command$/);
@@ -898,6 +898,11 @@ test("a rule without covered time names the input that sent nothing, and says \"
   assert.match(await why({ ...all, supply_fan_command: 0 }), /not enough data/, "a role that is not bound is not a missing input");
   assert.match(await why({ ...all, supply_fan_command: 0 }, { supply_fan_command: {} }), /no readings .* supply_fan_command$/);
   assert.match(await why(all), /not enough data/);
+  assert.equal(await why({ ...all, running_0: 0 }), "no readings from cooling_valve_position_command while the equipment ran");
+  assert.equal(await why({ ...all, share: 0.02 }), "the equipment ran for less than 5 % of the window");
+  const silentFan = { ...all, ran: null, operating_status: 0 }, fan = { role: "supply_fan_operating_status", equip: "AHU-7" };
+  assert.equal(await why(silentFan, undefined, { ...fan, tier: "feeder" }), "no readings in the window from supply_fan_operating_status of AHU-7 (its run proof)");
+  assert.equal(await why(silentFan, undefined, { ...fan, tier: "own" }), "no readings in the window from supply_fan_operating_status (its run proof)");
 });
 
 test("nf#25: an AHU proven only by its feeder, with a fan-state rule at covered_hours 0, names the missing fan point", () => {
@@ -912,6 +917,10 @@ test("nf#25: an AHU proven only by its feeder, with a fan-state rule at covered_
   assert.equal(hook.noFanBinding(fanRule, { found: true, tier: "own", via: "self" }, out, true), false);
   assert.equal(hook.noFanBinding(fanRule, feeder, out, false), false);
   assert.equal(hook.noFanBinding({ required: ["supply_air_temperature"], optional: [] }, feeder, out, true), false);
+  // the box's own damper, or the fan status that is bound, is silent: that is the cause, not a missing binding
+  assert.equal(hook.noFanBinding(fanRule, feeder, out, true, { silent: new Set(["mixed_air_temperature"]) }), false);
+  assert.equal(hook.noFanBinding(fanRule, feeder, out, true, { silent: new Set(), noProof: true }), false);
+  assert.equal(hook.noFanBinding(fanRule, feeder, out, true, { silent: new Set() }), true);
   const covered = hook.resultValue(f, { fault_hours: null, covered_hours: 2 });
   assert.equal(hook.noFanBinding(fanRule, feeder, covered, true), false);
 });

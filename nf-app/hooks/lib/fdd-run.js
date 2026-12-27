@@ -439,9 +439,10 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
               summary.airref_rules = (summary.airref_rules || 0) + 1;
             }
           }
-          if (noFanBinding(r, proof, out, gateOn)) out.reason = FAN_BINDING_REASON;
-          else if (contents && !noProof && out.status === 'not-assessed' && out.coverage === 0 && !perSensorRule) out.reason = noCoveredTimeReason(r, roles, contents);
-          else if (contents && contents.off && !noProof && out.status === 'not-assessed' && / is null$/.test(out.reason)) out.reason = 'equipment off the whole window';
+          const unexplained = out.status === 'not-assessed' && !noProof && (out.coverage === 0 || /^no_active_time$| is null$/.test(out.reason));
+          const why = contents && unexplained && !(perSensorRule && !(gateOn && contents.noProof)) ? noCoveredTimeReason(r, roles, contents, gateOn ? proof : null) : '';
+          if (noFanBinding(r, proof, out, gateOn, contents)) out.reason = FAN_BINDING_REASON;
+          else if (why) out.reason = why;
           else if (contents && out.status !== 'not-assessed' && contents.silent.has(OAT_ROLE) && r.bound?.[OAT_ROLE]?.length && packRule.sql.includes('wx_oa')) out.reason = WEB_OAT_NOTE;
           const sensorFaultHours = row && row.sensor_fault_hours;
           const perSensor = row && row.sensor_rows || [];
@@ -458,7 +459,7 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
             for (const sensorRow of perSensor) {
               const sensor = sensorById.get(sensorRow.series_id) || { series_id: sensorRow.series_id, sensor_role: sensorRow.sensor_role, name: sensorRow.series_id };
               const sensorOut = resultValue(packRule, sensorRow);
-              if (noProof && sensorOut.status === 'not-assessed') sensorOut.reason = out.reason;
+              if ((noProof || why) && sensorOut.status === 'not-assessed') sensorOut.reason = out.reason;
               summary.sensor_results.total++;
               summary.sensor_results[sensorOut.status]++;
               const sensorUuid = sensorResultUuid(key, r.rule.id, sensor.series_id);

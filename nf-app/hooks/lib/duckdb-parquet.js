@@ -224,41 +224,52 @@ function processStart(pid) {
 /** Which process table a pid belongs to: this machine or container. */
 const processTable = () => { try { return `${os.hostname()}/${fs.readlinkSync("/proc/self/ns/pid")}`; } catch { return os.hostname(); } };
 
+/** True once `file` has stayed the same for `ms` while this process watched it (`seen` remembers what it saw). It never compares
+ *  clocks: the owner may be another machine whose clock is minutes off. */
+function unchangedFor(file, seen, ms, text = "") {
+  const sign = `${text} ${fs.statSync(file).mtimeMs}`, now = performance.now();
+  if (seen.sign !== sign) Object.assign(seen, { sign, since: now });
+  return now - seen.since > ms;
+}
+
 /**
  * The owner text of a lock whose owner is gone, else null. An owner on this machine is gone when its process is: a paused or busy
- * one keeps its lock (at most 15 minutes, for a run that was stopped inside a living process). Any other is gone after a silent minute.
+ * one keeps its lock (at most 15 minutes, for a run that was stopped inside a living process). Any other is gone when it has not
+ * touched the lock for a minute.
  */
-function abandonedLock(file) {
+function abandonedLock(file, seen, silentMs) {
   try {
-    const text = fs.readFileSync(file, "utf8"), silent = Date.now() - fs.statSync(file).mtimeMs;
-    const [table, pid, start] = text.split(" ");
-    const local = Boolean(start) && table === processTable();
-    if (local && processStart(pid) !== start) return text;
-    return silent > (local ? LOCK_ALIVE_MS : LOCK_SILENT_MS) ? text : null;
+    const text = fs.readFileSync(file, "utf8"), [table, pid, start] = text.split(" ");
+    if (start && table === processTable()) {
+      return processStart(pid) !== start || Date.now() - fs.statSync(file).mtimeMs > LOCK_ALIVE_MS ? text : null;
+    }
+    return unchangedFor(file, seen, silentMs, text) ? text : null;
   } catch (e) { if (e.code === "ENOENT") return null; throw e; }
 }
 
 /** Remove an abandoned lock. Only the process that makes the claim file may, and it looks again: the lock may be another one by now. */
-function removeAbandoned(file, owner) {
+function removeAbandoned(file, owner, seen, seenClaim, silentMs) {
   const claim = `${file}.claim`;
   try { fs.writeFileSync(claim, "", { flag: "wx" }); } catch (e) {
     if (e.code !== "EEXIST") throw e;
-    const held = fs.statSync(claim, { throwIfNoEntry: false });
-    if (held && Date.now() - held.mtimeMs > LOCK_SILENT_MS) fs.rmSync(claim, { force: true });   // its maker was killed right here
+    try { if (unchangedFor(claim, seenClaim, silentMs)) fs.rmSync(claim, { force: true }); } catch (gone) {   // its maker was killed right here
+      if (gone.code !== "ENOENT") throw gone;
+    }
     return;
   }
-  try { if (abandonedLock(file) === owner) fs.rmSync(file, { force: true }); } finally { fs.rmSync(claim, { force: true }); }
+  try { if (abandonedLock(file, seen, silentMs) === owner) fs.rmSync(file, { force: true }); } finally { fs.rmSync(claim, { force: true }); }
 }
 
 /** One process at a time on a store: a file only one can create. It names its owner and is touched while it is held. */
-async function withStoreLock(root, fn) {
+async function withStoreLock(root, fn, silentMs = LOCK_SILENT_MS) {
+  const seen = {}, seenClaim = {};
   const file = path.join(root, "store.lock"), start = processStart(process.pid);
   const mine = `${processTable()} ${process.pid} ${start} ${newBatchId()}`;
   fs.mkdirSync(root, { recursive: true });
   for (;;) {
     try { fs.writeFileSync(file, mine, { flag: "wx" }); break; } catch (e) { if (e.code !== "EEXIST") throw e; }
-    const owner = abandonedLock(file);
-    if (owner != null) removeAbandoned(file, owner);
+    const owner = abandonedLock(file, seen, silentMs);
+    if (owner != null) removeAbandoned(file, owner, seen, seenClaim, silentMs);
     if (owner == null || fs.existsSync(file)) await new Promise((done) => { setTimeout(done, LOCK_POLL_MS); });
   }
   const beat = setInterval(() => { try { const now = new Date(); fs.utimesSync(file, now, now); } catch { /* the store was removed */ } }, LOCK_BEAT_MS);
