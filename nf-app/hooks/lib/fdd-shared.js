@@ -61,13 +61,14 @@ const scalar = (v) => {
   return null;
 };
 
-/** {uuid: Map(bucketMs -> value)} on the pack grid, NF resamples (AVERAGE per window). */
+/** {uuid: Map(bucketMs -> value)} on the pack grid: the LAST reading of each window, as the TimescaleDB engine takes it. An average
+ *  is a value the point never had: 41.2 from a sensor that shows whole percent, 0.4 from a fan status. */
 async function fetchHistory(http, uuids, fromMs, toMs, stepSec) {
   const out = Object.fromEntries(uuids.map((u) => [u, new Map()]));
   for (let i = 0; i < uuids.length; i += 20) {
     const chunk = uuids.slice(i, i + 20);
     const qs = chunk.map((u) => 'uuids=' + encodeURIComponent(u)).join('&')
-      + `&from=${new Date(fromMs).toISOString()}&to=${new Date(toMs).toISOString()}&window=${stepSec}s&method=AVERAGE`;
+      + `&from=${new Date(fromMs).toISOString()}&to=${new Date(toMs).toISOString()}&window=${stepSec}s&method=LAST`;
     const { data } = await http.get('/api/v1/point/data?' + qs);
     for (const series of (data && data.data) || []) {
       const m = out[series.uuid];

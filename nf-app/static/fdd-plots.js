@@ -425,7 +425,8 @@
     const shadeNote = faultSpans.length || offSpans.length ? ` · shaded: ${[faultSpans.length ? "red = confirmed fault" : "", offSpans.length ? `grey = equipment off (${proofWhere})` : ""].filter(Boolean).join(", ")}` : "";
     if (lane.source === "timeline") {
       return `${roles.length} inputs · confirmed fault in ${confirmed} of ${lane.length - gaps} assessed samples`
-        + (gaps ? ` · ${gaps} gap${gaps === 1 ? "" : "s"} (not assessed)` : "") + sensorNote + shadeNote;
+        + (gaps ? ` · ${gaps} gap${gaps === 1 ? "" : "s"} (not assessed)` : "")
+        + " · the result can hold up to an hour more: the last reading still counts for that long, the chart ends at it" + sensorNote + shadeNote;
     }
     return `${roles.length} inputs · approximate: fault in ${confirmed} of ${lane.length} hourly results (no per-timestamp timeline for ${rule.id} yet)` + sensorNote + shadeNote;
   }
@@ -441,21 +442,29 @@
   // (rcxWithFaultLane). The old "Weather · BAS vs web outside air temp (OAT-METEO)" view is gone: the same
   // comparison is the FDD chart "BAS vs web outdoor-air temperature" (rcx-overview.js, tab "fdd").
 
-  // Temperature / humidity / pressure roles the SV-* rules check (all exist in fdd-catalog roles).
-  const SENSOR_ROLES = ["outdoor_air_intake_temperature", "mixed_air_temperature", "zone_air_temperature", "return_air_temperature", "discharge_air_temperature", "terminal_unit_discharge_air_temperature", "supply_chilled_water_temperature", "return_chilled_water_temperature", "supply_hot_water_temperature",
-    "return_hot_water_temperature", "supply_condenser_water_temperature", "return_condenser_water_temperature", "outdoor_air_intake_relative_humidity", "return_air_relative_humidity", "zone_air_relative_humidity", "mixed_air_relative_humidity", "discharge_air_relative_humidity", "discharge_air_static_pressure"];
+  // Every role an SV-* rule checks (sensor_sweep_roles in fdd-catalog; a test compares the two).
+  const SENSOR_ROLES = [
+     "outdoor_air_intake_temperature", "mixed_air_temperature", "zone_air_temperature", "return_air_temperature",
+     "discharge_air_temperature", "terminal_unit_discharge_air_temperature", "supply_chilled_water_temperature",
+     "return_chilled_water_temperature", "supply_hot_water_temperature", "return_hot_water_temperature",
+     "supply_condenser_water_temperature", "return_condenser_water_temperature", "outdoor_air_intake_relative_humidity",
+     "return_air_relative_humidity", "zone_air_relative_humidity", "mixed_air_relative_humidity", "discharge_air_relative_humidity",
+     "discharge_air_static_pressure", "chilled_water_volume_flow_rate", "discharge_air_volume_flow_rate", "chilled_water_pressure_delta",
+     "chiller_electric_power"
+  ];
 
   /** Bound sensor points for an equip: [{ role, p }] in SENSOR_ROLES order. */
   const sensorsOf = (ctx, eq) => SENSOR_ROLES.map((role) => ({ role, p: ctx.first(eq, role) })).filter((s) => s.p);
 
-  // ---- sensor sweep lanes: SV Range, Rate, Spike, Stale (always all four) ----------------------
-  // Open-FDD owns the sweep science. The chart shows the FDD hook's own per-sensor results (timeline points of SV-RANGE,
-  // SV-RATE, SV-SPIKE, SV-STALE) whenever the hook has written any. Only without hook results it ESTIMATES the lanes in the
+  // ---- sensor sweep lanes: SV Range, Rate, Spike, Stale, Flatline (always all five) -------------
+  // Open-FDD owns the sweep science. The chart shows the FDD hook's own per-sensor results (timeline points of the five
+  // rules) whenever the hook has written any. Only without hook results it ESTIMATES the lanes in the
   // browser, from hourly aggregates, with the SI sweep limits of open_fdd/data/sensor_sweep_limits.json (plot-spec-data.js,
   // key sweep_limits), and the chart says "estimated in browser". No threshold below is invented here.
   const SWEEP_LANES = [
     { rule: "SV-RANGE", name: "SV Range" }, { rule: "SV-RATE", name: "SV Rate" },
     { rule: "SV-SPIKE", name: "SV Spike" }, { rule: "SV-STALE", name: "SV Stale" },
+    { rule: "SV-FLATLINE", name: "SV Flatline" },
   ];
   const SWEEP_QUANTITY = { temp: "absolute_temperature", pct: "relative_humidity", pressure: "air_pressure" };
 
@@ -476,11 +485,11 @@
   }
 
   /**
-   * The four sweep lane masks of one sensor ESTIMATED from an hourly series: { "SV-RANGE", "SV-RATE", "SV-SPIKE", "SV-STALE" },
+   * The sweep lane masks of one sensor ESTIMATED from an hourly series: { "SV-RANGE", "SV-RATE", "SV-SPIKE", "SV-STALE", "SV-FLATLINE" },
    * each [[ms, 1|0|null]] (null = no verdict: before the first sample, or no sample in that hour). arr = [[ms, v]] (SI),
    * limits = fddPlotSweepLimits(...), opts = { firstMs, lastMs }.
    * RANGE outside [lo, hi]; SPIKE |step to the previous sample| > spike_delta; RATE |step| per hour > rate_per_h; STALE a run of
-   * >= stale_s of hours without any sample after the first. A limit the file leaves null gives that lane no verdict (0 / ok).
+   * >= stale_s of hours without any sample after the first. FLATLINE has no verdict: hourly averages cannot show it. A limit the file leaves null gives that lane no verdict (0 / ok).
    */
   function fddPlotSweepLanes(arr, limits, opts = {}) {
     const lim = limits || {};
@@ -515,24 +524,27 @@
       out["SV-RATE"].push([t, pre || !has ? null : rate]);
       out["SV-SPIKE"].push([t, pre || !has ? null : spike]);
       out["SV-STALE"].push([t, pre ? null : stale[i]]);
+      out["SV-FLATLINE"].push([t, null]);
     });
     return out;
   }
 
-  /** Total flagged samples over the four lanes (the "worst sensor" score). */
+  /** Total flagged samples over the lanes (the "worst sensor" score). */
   const fddPlotSweepScore = (lanes) => Object.values(lanes).reduce((a, l) => a + l.reduce((x, [, f]) => x + (f === 1 ? 1 : 0), 0), 0);
 
   /** Pick the sensor with the most sweep faults. cands = [{ score, ... }]; ties keep the first. */
   const fddPlotWorstSensor = (cands) => cands.reduce((w, c) => (!w || c.score > w.score ? c : w), null);
 
-  /** Index of the hook's per-sensor sweep results: Map(sensor point uuid -> latest fault output summed over the four rules). */
+  /** Index of the hook's per-sensor sweep results: Map(sensor point uuid -> { hours: fault hours of the last run summed over the five rules, role }). */
   function fddPlotHookSensors(model) {
     const rules = new Set(SWEEP_LANES.map((l) => l.rule)), out = new Map();
     for (const r of (model && model.points) || []) {
       const a = (r.rec && r.rec.attrs) || {};
       if (!rules.has(a.ruleRef) || !a.sensorRef || !has(r, "fdd") || !has(r, "fault")) continue;
-      const v = Number(r.latest && (r.latest.double ?? r.latest.real));
-      out.set(String(a.sensorRef), (out.get(String(a.sensorRef)) || 0) + (Number.isFinite(v) && v > 0 ? v : 0));
+      const latest = Number(r.latest && (r.latest.double ?? r.latest.real));   // a percent of the covered time in results from before 5.2.2
+      const v = a.fddStatus === "stale" ? NaN : a.fddFaultHours ? Number(a.fddFaultHours) : a.fddCoverageHours ? latest * Number(a.fddCoverageHours) / 100 : latest;
+      const sum = out.get(String(a.sensorRef)) || { hours: 0, role: a.roleRef || "" };
+      out.set(String(a.sensorRef), { ...sum, hours: sum.hours + (Number.isFinite(v) && v > 0 ? v : 0) });
     }
     return out;
   }
@@ -541,28 +553,30 @@
   const sensorFaultView = (place) => rcxView({
     title: "Sensor validation: the sensor with the most sweep faults", group: "Sensors", ...place, roles: { required: [], optional: SENSOR_ROLES }, scope: "site", minEquips: 1, hours: 168,
     async render(el, ctx) {
-      const cands = ctx.equips.flatMap((eq) => sensorsOf(ctx, eq).map((s) => ({ eq, ...s })));
-      if (!cands.length) return "No temperature, humidity or pressure sensor roles are bound on the equipment in scope.";
       const hook = fddPlotHookSensors(ctx.model);
-      const hooked = cands.filter((c) => hook.has(String(c.p.uuid)));
+      // every sensor the hook has checked on this equipment, whatever its role; without hook results the known sensor roles
+      const hooked = ctx.equips.flatMap((eq) => [...new Set(Object.values(eq.bound || {}).flat())].filter((p) => hook.has(String(p.uuid)))
+        .map((p) => ({ eq, role: hook.get(String(p.uuid)).role, p })));
+      const cands = hooked.length ? hooked : ctx.equips.flatMap((eq) => sensorsOf(ctx, eq).map((s) => ({ eq, ...s })));
+      if (!cands.length) return "No sensor roles that the sweeps check are bound on the equipment in scope.";
       const bounds = ctx.range && ctx.range.resolvedBounds;
       const span = bounds && Number.isFinite(bounds.fromMs) && Number.isFinite(bounds.toMs) ? { firstMs: bounds.fromMs, lastMs: bounds.toMs - 1 } : {};
-      let worst, lanes, scored, source;
+      let worst, lanes, scored, source, found;
       if (hooked.length) {
-        // the hook's results: the sensor with the largest fault output, its four timelines as written by the hook
+        // the hook's results: the sensor with the most fault hours, its timelines as written by the hook
         source = "FDD hook results";
         scored = hooked.length;
-        worst = hooked.reduce((w, c) => (!w || hook.get(String(c.p.uuid)) > hook.get(String(w.p.uuid)) ? c : w), null);
+        worst = hooked.reduce((w, c) => (!w || hook.get(String(c.p.uuid)).hours > hook.get(String(w.p.uuid)).hours ? c : w), null);
         const data = await ctx.series([worst.p], { windowSec: 3600 });
         worst.arr = data.get(worst.p.uuid) || [];
         if (!worst.arr.length) return "No history in this range.";
+        found = `${fddFormatHours(hook.get(String(worst.p.uuid)).hours)} of fault in the last run, all sweep rules together`;
         const t0 = worst.arr[0][0], t1 = worst.arr[worst.arr.length - 1][0];
         lanes = {};
         for (const l of SWEEP_LANES) {
           const lane = await rcxFaultData(ctx.model, worst.eq, l.rule, ctx.hours, { sensorRef: worst.p.uuid, range: ctx.range, siteTz: ctx.siteTz });
           lanes[l.rule] = lane.length ? [...lane] : [[t0, null], [t1, null]];     // a rule the hook has not written yet: an empty lane, still drawn
         }
-        worst.score = fddPlotSweepScore(lanes);
       } else if (place.fleet) {
         return "No sensor check results yet: they come with the next fault detection run.";    // never the history of every sensor of a site
       } else {
@@ -580,6 +594,7 @@
         if (!worst) return "No history in this range.";
         scored = ranked.length;
         lanes = worst.lanes;
+        found = `${worst.score} flagged sample${worst.score === 1 ? "" : "s"}`;
       }
       const label = `${worst.p.dis || worst.p.name} (${equipName(worst.eq.rec || worst.eq)})`;
       const hours = [...new Set(worst.arr.map(([t]) => hourFloor(t)))].sort((a, b) => a - b);
@@ -591,14 +606,14 @@
       });
       if (!built) return "No history in this range.";
       built.option.legend = { top: 40, type: "scroll" };
-      built.option.title.subtext = `Worst of ${scored} sensor${scored === 1 ? "" : "s"} in scope (${source}): ${worst.score} flagged sample${worst.score === 1 ? "" : "s"} across the four sweep lanes`;
+      built.option.title.subtext = `Worst of ${scored} sensor${scored === 1 ? "" : "s"} in scope (${source}): ${found}`;
       built.option.title.subtextStyle = { fontSize: 11 };
       built.option.grid[0].top += 28;
       delete built.option.grid[0].height;           // the signal grid stretches between the title and the lanes: the chart fills its pane
       built.heightPx = 84 + 250 + SWEEP_LANES.length * 34 + 70;
       built.option = rcxWithFaultLane(built.option, SWEEP_LANES.map((l) => ({ name: l.name, data: lanes[l.rule] })));
       draw(el, built, `sensor_fault_${worst.p.name}`);
-      return `${label}: ${worst.score} flagged samples · lanes: ${SWEEP_LANES.map((l) => l.name).join(", ")} · `
+      return `${label}: ${found} · lanes: ${SWEEP_LANES.map((l) => l.name).join(", ")} · `
         + (source === "FDD hook results" ? "from the FDD hook's per-sensor timelines"
           : "estimated in browser from hourly aggregates with the limits of sensor_sweep_limits.json (the FDD hook has no sweep results yet)");
     },

@@ -175,7 +175,7 @@ function renderFddDetail() {
   const status = entry ? entry.status : "";
   const badge = $("fddPlotVerdict");
   if (badge) { badge.className = `fdd-badge ${status}`; badge.textContent = status ? FDD_STATUS_ONE[status] : ""; }
-  set("fddPlotHours", entry && (entry.status === "fault" || entry.status === "pass") ? `${fddFormatHours(entry.faultHours ?? 0)} of fault`
+  set("fddPlotHours", entry && (entry.status === "fault" || entry.status === "pass") ? `${fddFormatHours(entry.faultHours ?? 0)} of fault${entry.note ? ` · ${entry.note}` : ""}`
     : entry && entry.status === "metric" ? fddMetricText(entry, system) : entry && entry.reason ? entry.reason : "");
   set("fddWhat", row.rule.description || "No description in the rule catalog.");
   const controls = (globalThis.ofddPlotSpecData?.rule_tuning?.rules || {})[row.rule.id]?.controls || null;
@@ -193,7 +193,7 @@ function renderFddDetail() {
     const when = (ms) => new Date(ms).toLocaleString(undefined, { timeZone: tz, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
     ep.innerHTML = !e ? '<p class="hint">Loading…</p>'
       : e.perSensor ? '<p class="hint">Per-sensor rule: see the fault lane under the chart.</p>'
-      : !e.total ? '<p class="hint">No fault in the selected range.</p>'
+      : !e.total ? '<p class="hint">No fault in the selected range. The result also counts the last reading for up to an hour; the chart ends at it.</p>'
       : `<dl>${e.shown.map((x) => `<dt>${esc(when(x.startMs))}</dt><dd>${esc(fddFormatHours(x.hours))}</dd>`).join("")}</dl>
         <p class="hint">${e.total} episode${e.total === 1 ? "" : "s"}, ${esc(fddFormatHours(e.totalHours))} in the chart's range, longest first${e.more ? ` · ${e.more} more` : ""}${e.stepMs > 300e3 ? ` · to the nearest ${esc(fddFormatHours(e.stepMs / 3600e3))}, so it can differ from the rule's own hours` : ""}</p>`;
   }

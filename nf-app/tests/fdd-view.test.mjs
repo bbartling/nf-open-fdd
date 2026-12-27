@@ -28,6 +28,12 @@ test("statuses: fault, pass, skipped (no run proof, missing inputs, meter data),
   assert.match(of(row("F"), result(null, { fddStatus: "stale" })).reason, /stale/);
   const off = of(row("G"), result(null, { fddStatus: "not-assessed", fddReason: "not running: no covered time" }));
   assert.deepEqual([off.status, off.reason], ["insufficient", "equipment off the whole window (nothing to assess)"]);
+  const why = (fddReason, status = "not-assessed", value = null) => of(row("G"), result(value, { fddStatus: status, fddReason }));
+  assert.equal(why("equipment off the whole window").reason, off.reason);
+  assert.equal(why("no readings in the window from cooling_valve_position_command").reason, "no readings in the window from cooling valve position command");
+  assert.equal(why("no covered time in the window (covered_hours 0)").reason, "not enough data to judge", "never \"equipment off\" without knowing it");
+  const web = "outdoor air from web weather: the site's own sensor sent nothing in the window";
+  assert.deepEqual([why(web, "fault", 9).note, why(web, "fault", 9).status, why("", "fault", 9).note], [web, "fault", ""]);
   assert.deepEqual([of(row("H"), null).status, of(row("H"), null).reason], ["insufficient", "no result written yet"]);
 });
 

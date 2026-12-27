@@ -27,7 +27,7 @@ function load(seriesData = {}) {
     ofddRender: (chart, option, name) => { chart.rendered = { option, name }; ctx.last = chart; },
   });
   ctx.units = "imperial";
-  for (const f of ["units.js", "model.js", "fdd.js", "rcx.js", "plot-spec-data.js", "fdd-plots.js"]) vm.runInContext(readFileSync(new URL(f, dir), "utf8"), ctx, { filename: f });
+  for (const f of ["units.js", "model.js", "fdd.js", "rcx.js", "plot-spec-data.js", "fdd-view.js", "fdd-plots.js"]) vm.runInContext(readFileSync(new URL(f, dir), "utf8"), ctx, { filename: f });
   ctx.calls = calls;
   ctx.get = (name) => vm.runInContext(name, ctx);
   return ctx;
@@ -233,7 +233,7 @@ test("sensor fault view: every temperature, humidity and pressure sensor the swe
   assert.deepEqual([...swept].filter((r) => ![...view.roles.optional].includes(r)), [], "a box discharge sensor was left out");
 });
 
-test("sensor fault view: the worst sensor of the scope, always the four SV lanes (Range, Rate, Spike, Stale)", async () => {
+test("sensor fault view: the worst sensor of the scope, always the five SV lanes", async () => {
   const a = pt("a", "good"), b = pt("b", "bad");
   const good = Array.from({ length: 8 }, (_, i) => [i * H, 70 + i]);
   const bad = Array.from({ length: 8 }, (_, i) => [i * H, i === 4 ? 300 : 70 + (i % 2)]);
@@ -244,9 +244,9 @@ test("sensor fault view: the worst sensor of the scope, always the four SV lanes
   const o = plain(ctx.last.rendered.option);
   assert.equal(o.yAxis[0].name, "°F");                       // flagged in SI (300 F = 149 C > 65.6 C), shown in display units
   near(o.series[0].data.find(([, v]) => v > 200)[1], 300, 1e-9);
-  assert.equal(o.grid.length, 5, "signal + the four SV lanes");
-  assert.deepEqual(o.series.slice(1).map((s) => s.name), ["SV Range", "SV Rate", "SV Spike", "SV Stale"]);
-  assert.deepEqual(o.series.slice(1).map((s) => s.xAxisIndex), [1, 2, 3, 4]);
+  assert.equal(o.grid.length, 6, "signal + the five SV lanes");
+  assert.deepEqual(o.series.slice(1).map((s) => s.name), ["SV Range", "SV Rate", "SV Spike", "SV Stale", "SV Flatline"]);
+  assert.deepEqual(o.series.slice(1).map((s) => s.xAxisIndex), [1, 2, 3, 4, 5]);
   assert.match(o.title.text, /bad/);
   assert.match(o.title.subtext, /Worst of 2 sensors/, "the title says which sensor this is and why");
   assert.match(o.title.text, /estimated in browser/);
@@ -260,14 +260,15 @@ test("sensor fault view: the worst sensor of the scope, always the four SV lanes
   assert.equal(el.dataset.sized, "1", "the chart is sized for its lanes (the tab must not add more height)");
 });
 
-test("sensor fault view: a clean sensor still shows all four lanes (nothing flagged)", async () => {
+test("sensor fault view: a clean sensor still shows all five lanes (nothing flagged)", async () => {
   const a = pt("a", "good");
   const ctx = load({ a: Array.from({ length: 8 }, (_, i) => [i * H, 70 + (i % 2)]) });
   const view = ctx.get("RCX_VIEWS").find((v) => v.id === "fdd-sensor-fault");
   await view.render({ style: {} }, ctx.rcxContext(view, [{ id: "AHU-1", name: "AHU-1", bound: { discharge_air_temperature: [a] } }], 24, { points: [] }, catalog));
   const o = plain(ctx.last.rendered.option);
-  assert.deepEqual(o.series.slice(1).map((s) => s.name), ["SV Range", "SV Rate", "SV Spike", "SV Stale"]);
-  assert.ok(o.series.slice(1).every((s) => s.data.length === 8 && s.data.every(([, f]) => f === 0)));
+  assert.deepEqual(o.series.slice(1).map((s) => s.name), ["SV Range", "SV Rate", "SV Spike", "SV Stale", "SV Flatline"]);
+  assert.ok(o.series.slice(1, 5).every((s) => s.data.length === 8 && s.data.every(([, f]) => f === 0)));
+  assert.ok(o.series[5].data.every(([, f]) => f === null), "hourly averages cannot show a flat line: no verdict");
 });
 
 const LIM = { lo: -50, hi: 60, spike_delta: 20, rate_per_h: 3.333333, stale_s: 7200 };
@@ -275,7 +276,7 @@ test("sweep lanes (estimate): stale = a run of hours without samples; range, rat
   const ctx = load();
   const arr = [[0, 20], [H, 20.5], [5 * H, 21], [6 * H, 21.2]];                       // gap of 3 empty hours (2..4)
   const lanes = plain(ctx.fddPlotSweepLanes(arr, LIM, { firstMs: -2 * H, lastMs: 6 * H }));
-  assert.deepEqual(Object.keys(lanes), ["SV-RANGE", "SV-RATE", "SV-SPIKE", "SV-STALE"]);
+  assert.deepEqual(Object.keys(lanes), ["SV-RANGE", "SV-RATE", "SV-SPIKE", "SV-STALE", "SV-FLATLINE"]);
   assert.deepEqual(lanes["SV-STALE"].map(([t, f]) => [t / H, f]).filter(([, f]) => f === 1).map(([t]) => t), [2, 3, 4]);
   assert.equal(lanes["SV-STALE"][0][1], null, "before the first sample there is no verdict");
   assert.equal(lanes["SV-RANGE"][2][1], 0);
@@ -304,7 +305,7 @@ test("sweep limits come from open_fdd/data/sensor_sweep_limits.json: per-role en
   assert.equal(ctx.fddPlotSweepLimits("x", "bool"), null);
 });
 
-test("sensor fault view: with FDD hook results the four lanes ARE the hook's timelines; no browser thresholds", async () => {
+test("sensor fault view: with FDD hook results the lanes ARE the hook's timelines; no browser thresholds", async () => {
   const a = pt("a", "calm"), b = pt("b", "stuck");
   const res = (id, rule, sensor, extra = {}) => pt(id, id, { tags: ["fdd", "fault"], latest: { double: extra.v ?? 0 }, rec: { attrs: { ruleRef: rule, sensorRef: sensor, fddSummary: "sensor" } } });
   const tl = (id, rule, sensor) => pt(id, id, { tags: ["fault_timeline"], rec: { attrs: { ruleRef: rule, sensorRef: sensor } } });
@@ -317,7 +318,7 @@ test("sensor fault view: with FDD hook results the four lanes ARE the hook's tim
   const note = await view.render({ style: {} }, ctx.rcxContext(view, [eq], 24, { points }, catalog));
   const o = plain(ctx.last.rendered.option);
   assert.match(o.title.text, /stuck/); assert.match(o.title.text, /FDD hook results/);
-  assert.deepEqual(o.series.slice(1).map((s) => s.name), ["SV Range", "SV Rate", "SV Spike", "SV Stale"]);
+  assert.deepEqual(o.series.slice(1).map((s) => s.name), ["SV Range", "SV Rate", "SV Spike", "SV Stale", "SV Flatline"]);
   assert.deepEqual(o.series[1].data.filter(([, f]) => f != null), [[0, 0], [H, 1], [2 * H, 1]], "the hook's SV-RANGE timeline, as written (gaps between samples stay gaps)");
   assert.deepEqual(o.series[2].data.map(([, f]) => f), [null, null], "SV-RATE not written: an empty lane, still drawn");
   assert.deepEqual(o.series[4].data, [[3 * H, 1]]);
@@ -337,6 +338,29 @@ test("sensor fault view: Analytics shows the worst sensor of the whole site, fro
   const before = ctx.calls.length;
   assert.match(await view.render({ style: {} }, ctx.rcxContext(view, equips, 24, { points: [a, b] }, catalog)), /No sensor check results yet/);
   assert.equal(ctx.calls.length, before, "no history is loaded for a whole site of sensors");
+});
+
+test("sensor fault view: a stuck sensor and an airflow sensor count, by the hours the rule stored, not by its percent", async () => {
+  const a = pt("a", "outdoor"), b = pt("b", "zone"), c = pt("c", "airflow");
+  const res = (rule, sensor, hours, pct, extra = {}) => pt(`${rule}-${sensor}`, "r", { tags: ["fdd", "fault"], latest: { double: pct },
+    rec: { attrs: { ruleRef: rule, sensorRef: sensor, fddFaultHours: String(hours), fddSummary: "sensor", ...extra } } });
+  const hist = Array.from({ length: 6 }, (_, i) => [i * H, 70]);
+  const ctx = load({ a: hist, b: hist, c: hist });
+  const view = ctx.get("RCX_VIEWS").find((v) => v.id === "fdd-sensor-fault-site");
+  const equips = [{ id: "AHU-1", name: "AHU-1", bound: { outdoor_air_intake_temperature: [a] } },
+    { id: "VAV-2", name: "VAV-2", bound: { zone_air_temperature: [b], discharge_air_volume_flow_rate: [c] } }];
+  const worst = async (points) => { await view.render({ style: {} }, ctx.rcxContext(view, equips, 24, { points: [a, b, c, ...points] }, catalog)); return plain(ctx.last.rendered.option).title; };
+  const good = res("SV-RANGE", "a", 0, 0), spike = res("SV-SPIKE", "a", 0.1, 100);
+  const stuck = await worst([good, spike, res("SV-FLATLINE", "b", 22.9, 96)]);
+  assert.match(stuck.text, /zone \(VAV-2\)/); assert.match(stuck.subtext, /22 h 5\d min of fault/);
+  assert.match((await worst([good, res("SV-FLATLINE", "b", 22.9, 96), res("SV-STALE", "c", 23.5, 98)])).text, /airflow \(VAV-2\)/);
+  assert.match((await worst([spike, res("SV-STALE", "c", 23.5, 98, { fddStatus: "stale" })])).text, /outdoor/, "a result of an earlier run does not count");
+});
+
+test("the sensor list of the chart is the list the sweep rules check", () => {
+  const checked = new Set(Object.values(catalog.sensor_sweep_roles).flat());
+  const view = load().get("RCX_VIEWS").find((v) => v.id === "fdd-sensor-fault");
+  assert.deepEqual([...view.roles.optional].sort(), [...checked].sort());
 });
 
 test("health states are still available as a pure helper (heat map option)", () => {

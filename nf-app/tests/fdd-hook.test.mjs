@@ -59,7 +59,7 @@ function fakeHttp(extraPoints = [], fns = {}, opts = {}) {
     async get(p) {
       if (p.startsWith("/api/v1/platform/info")) return { data: { resources: [{ memory: { totalBytes: String(1024 ** 3) } }] } };
       if (p.startsWith("/api/v1/point/data?")) {
-        assert.match(p, /window=300s&method=AVERAGE/);
+        assert.match(p, /window=300s&method=LAST/);
         const uuids = [...p.matchAll(/uuids=([^&]+)/g)].map((m) => decodeURIComponent(m[1]));
         const f = { "u-FANC": () => 1, "u-FANS": (t) => ((t / 3600e3) % 2 < 1 ? 1 : 0), "u-OAT": () => 55, ...fns };
         if (opts.noHistory) return { data: { data: uuids.map((u) => ({ uuid: u, values: [] })) } };
@@ -882,6 +882,24 @@ test("fdd hook: a VAV's run proof is its AHU's fan status (airRef); a VAV with n
     });
   }
 }
+test("a rule without covered time names the input that sent nothing, and says \"off\" only when the equipment was off", async () => {
+  const { windowContents, noCoveredTimeReason } = require("../hooks/lib/fdd-report.js");
+  const rule = { required: ["cooling_valve_position_command"], optional: ["weather_service_air_temperature", "supply_fan_command", "operating_status"] };
+  const why = async (row, bound = { cooling_valve_position_command: {} }) => {
+    const seen = [];
+    const contents = await windowContents({ exec: async (sql) => { seen.push(sql); return [row]; } }, "AHU'1", [...rule.required, ...rule.optional]);
+    assert.match(seen[0], /equipment_id = 'AHU''1'$/); assert.match(seen[0], /COUNT\("weather_service_air_temperature"\) FROM weather/);
+    return noCoveredTimeReason(rule, bound, contents);
+  };
+  const all = { ran: 1, cooling_valve_position_command: 9, weather_service_air_temperature: 9, supply_fan_command: 9, operating_status: 9 };
+  assert.match(await why({ ...all, cooling_valve_position_command: 0 }), /no readings .* cooling_valve_position_command$/);
+  assert.match(await why({ ...all, weather_service_air_temperature: 0 }), /no readings .* weather_service_air_temperature$/);
+  assert.equal(await why({ ...all, ran: 0 }), "equipment off the whole window");
+  assert.match(await why({ ...all, supply_fan_command: 0 }), /not enough data/, "a role that is not bound is not a missing input");
+  assert.match(await why({ ...all, supply_fan_command: 0 }, { supply_fan_command: {} }), /no readings .* supply_fan_command$/);
+  assert.match(await why(all), /not enough data/);
+});
+
 test("nf#25: an AHU proven only by its feeder, with a fan-state rule at covered_hours 0, names the missing fan point", () => {
   const f = { output_columns: ["equipment_id", "fault_hours", "covered_hours"] };
   const out = hook.resultValue(f, { fault_hours: null, covered_hours: 0 });

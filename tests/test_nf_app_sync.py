@@ -567,11 +567,14 @@ def test_doctor_reports_weather_disabled_not_a_failure(monkeypatch, tmp_path, ca
     ([], 0),
     ([{"name": "engine", "value": {"string": "timescale"}}], 1),
 ])
-def test_doctor_skips_the_timescale_only_hook_on_duckdb(monkeypatch, tmp_path, capsys, options, code):
+@pytest.mark.parametrize(("hook_id", "message"), [
+    ("history", "history hook: Timescale connection settings not found (Timescale backend only): set the app option"),
+    ("tuning", "Timescale connection settings not found (the setting has no host or connectionString): set the app option"),
+])
+def test_doctor_skips_the_timescale_only_hook_on_duckdb(monkeypatch, tmp_path, capsys, options, code, hook_id, message):
     """The dashboard may start the history hook once before it knows the engine. On DuckDB that failure means nothing; an
     install set to Timescale without a connection is a real failure."""
-    hook = {"id": "history", "entryPoint": "/hooks/history.js", "mode": sync.ON_REQUEST}
-    message = "history hook: Timescale connection settings not found (Timescale backend only): set the app option"
+    hook = {"id": hook_id, "entryPoint": f"/hooks/{hook_id}.js", "mode": sync.ON_REQUEST}
     failed = {"state": "STATE_ERROR", "results": {"g": {"error": {"message": message}}}}
     console = SimpleNamespace(
         apps=lambda: [{"id": "open-fdd", "hooks": [hook], "options": options}],
@@ -585,7 +588,7 @@ def test_doctor_skips_the_timescale_only_hook_on_duckdb(monkeypatch, tmp_path, c
     monkeypatch.setattr(sync, "hand_edit_line", lambda *_: ("PASS", "hand edits", "none"))
     manifest = {"application": {"id": "open-fdd"}, "_dir": tmp_path, "files": {}, "hooks": [hook]}
     assert sync.cmd_doctor(console, manifest) == code
-    assert ("[FAIL] hook history" in capsys.readouterr().out) is bool(code)
+    assert (f"[FAIL] hook {hook_id}" in capsys.readouterr().out) is bool(code)
 
 
 @pytest.mark.parametrize("action", ["push", "run", "pull", "diff", "status", "uninstall", "remove-old", "doctor"])

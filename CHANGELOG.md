@@ -19,12 +19,16 @@ Entries before 5.1.0 are in the core repository's changelog (the plugin lived th
 - **ECON-3, ECON-6 and ECON-7 without web weather are "not assessed"** (core). They were stored as OK.
 - **OAT-METEO without web weather is "not assessed" on DuckDB.** It compared the local sensor with itself and said OK.
 - **Files a killed DuckDB run left in the store's `tmp` folder are removed** by the next run once they are an hour old.
-- **Two processes can share one DuckDB store.** A lock file keeps one from merging files the other is reading. The lock of a killed run is taken over after a minute.
-- **Analytics has a worst-sensor chart for the whole site.** Fault detection keeps the one for the picked equipment.
+- **Two processes can share one DuckDB store.** A lock file keeps one from merging files the other is reading. The lock of a killed run is taken over at once; a run that is paused or busy keeps its own.
+- **Analytics has a worst-sensor chart for the whole site.** Fault detection keeps the one for the picked equipment. Both rank by the fault hours of all five sensor checks, stuck sensors (SV-FLATLINE) included, and every sensor the checks read, airflow included.
+- **DuckDB reads the last value of each 5 minutes, not the average.** Points polled every 1 to 4 minutes gave values they never had, such as 41.2 from a sensor that shows whole percent or 0.4 from a fan status. TimescaleDB always read real values. Points polled every 5 minutes or slower do not change.
+- **A rule without a result says why:** the input that sent nothing, the equipment being off, or too little data. It always said "equipment off the whole window".
+- **A result says when web weather stood in for a silent outdoor air sensor** (ECON-4, OA-1 and the others that read outdoor air).
+- **The rule chart says that its result can hold up to an hour more** than the drawn lane, which ends at the last sample.
 - **An app folder installed on its own names its version.** The header said 0.0.0.
 - **The worst-sensor chart includes box discharge sensors** and condenser water temperatures.
 - **PID-HUNT-1 judges VAV boxes** on the run proof of their air handler (core). It was not assessed on every box.
-- **Doctor passes on a healthy DuckDB install** when the dashboard once asked the TimescaleDB-only `history` hook.
+- **Doctor passes on a healthy DuckDB install** when the dashboard once asked the `history` or `tuning` hook, which need TimescaleDB.
 - **VAV discharge temperatures are checked by the sensor sweeps again:** SV-RANGE, SV-FLATLINE, SV-SPIKE, SV-STALE and SV-RATE.
 - **A derived role is never bound from a point's tags, and a role's custom markers are required (#48).** A hot-water pressure sensor filled `hot_water_reset_request_count`. Rules and charts share the fix.
 - **Two rules stay away on VAV boxes, on purpose.** Before 5.2.0 VAV-AHU-LEAVE compared a box's discharge sensor with itself, and FCU-HTG-COIL judged boxes as fan coils. Their PASS rows meant nothing.

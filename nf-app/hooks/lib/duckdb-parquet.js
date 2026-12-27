@@ -23,6 +23,7 @@
 
 const crypto = require("crypto");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { NO_TIMER } = require("./phase-timer");
 const { alignHistory } = require("./history-dedup.js");
@@ -211,17 +212,54 @@ function samplesFromInput(input) {
   return out;
 }
 
-const LOCK_STALE_MS = 60e3, LOCK_BEAT_MS = 5e3, LOCK_POLL_MS = 100;
+const LOCK_SILENT_MS = 60e3, LOCK_ALIVE_MS = 15 * 60e3, LOCK_BEAT_MS = 5e3, LOCK_POLL_MS = 100;
 
-/** One process at a time on a store: a file only one can create, touched while it is held. Untouched for a minute = its owner was killed. */
+/** Start time of a running process (Linux), '' when it is gone: with the pid it names one process, also after the pid is used again. */
+function processStart(pid) {
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8"), fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    return fields[0] === "Z" ? "" : fields[19];
+  } catch { return ""; }
+}
+/** Which process table a pid belongs to: this machine or container. */
+const processTable = () => { try { return `${os.hostname()}/${fs.readlinkSync("/proc/self/ns/pid")}`; } catch { return os.hostname(); } };
+
+/**
+ * The owner text of a lock whose owner is gone, else null. An owner on this machine is gone when its process is: a paused or busy
+ * one keeps its lock (at most 15 minutes, for a run that was stopped inside a living process). Any other is gone after a silent minute.
+ */
+function abandonedLock(file) {
+  try {
+    const text = fs.readFileSync(file, "utf8"), silent = Date.now() - fs.statSync(file).mtimeMs;
+    const [table, pid, start] = text.split(" ");
+    const local = Boolean(start) && table === processTable();
+    if (local && processStart(pid) !== start) return text;
+    return silent > (local ? LOCK_ALIVE_MS : LOCK_SILENT_MS) ? text : null;
+  } catch (e) { if (e.code === "ENOENT") return null; throw e; }
+}
+
+/** Remove an abandoned lock. Only the process that makes the claim file may, and it looks again: the lock may be another one by now. */
+function removeAbandoned(file, owner) {
+  const claim = `${file}.claim`;
+  try { fs.writeFileSync(claim, "", { flag: "wx" }); } catch (e) {
+    if (e.code !== "EEXIST") throw e;
+    const held = fs.statSync(claim, { throwIfNoEntry: false });
+    if (held && Date.now() - held.mtimeMs > LOCK_SILENT_MS) fs.rmSync(claim, { force: true });   // its maker was killed right here
+    return;
+  }
+  try { if (abandonedLock(file) === owner) fs.rmSync(file, { force: true }); } finally { fs.rmSync(claim, { force: true }); }
+}
+
+/** One process at a time on a store: a file only one can create. It names its owner and is touched while it is held. */
 async function withStoreLock(root, fn) {
-  const file = path.join(root, "store.lock"), mine = newBatchId();
+  const file = path.join(root, "store.lock"), start = processStart(process.pid);
+  const mine = `${processTable()} ${process.pid} ${start} ${newBatchId()}`;
   fs.mkdirSync(root, { recursive: true });
   for (;;) {
     try { fs.writeFileSync(file, mine, { flag: "wx" }); break; } catch (e) { if (e.code !== "EEXIST") throw e; }
-    const held = fs.statSync(file, { throwIfNoEntry: false });
-    if (held && Date.now() - held.mtimeMs > LOCK_STALE_MS) fs.rmSync(file, { force: true });
-    else await new Promise((done) => { setTimeout(done, LOCK_POLL_MS); });
+    const owner = abandonedLock(file);
+    if (owner != null) removeAbandoned(file, owner);
+    if (owner == null || fs.existsSync(file)) await new Promise((done) => { setTimeout(done, LOCK_POLL_MS); });
   }
   const beat = setInterval(() => { try { const now = new Date(); fs.utimesSync(file, now, now); } catch { /* the store was removed */ } }, LOCK_BEAT_MS);
   beat.unref();

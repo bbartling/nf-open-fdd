@@ -5,6 +5,29 @@ function noFanBinding(r, proof, out, gateOn) {
   const roles = [...(r.required || []), ...(r.optional || [])];
   return roles.includes('supply_fan_operating_status') || roles.includes('supply_fan_command');
 }
+const FILLED_ROLES = new Set(['operating_status', 'occupancy_status', 'zone_satisfied_fraction']);   // from other points or a calendar
+/**
+ * What the loaded window holds of one equipment: which of these roles have any reading, and whether it ever ran.
+ * @param {{ exec: (sql: string) => Promise<any[]> }} engine @param {string} equipId @param {string[]} roles history columns
+ * @returns {Promise<{ silent: Set<string>, off: boolean }>}
+ */
+async function windowContents(engine, equipId, roles) {
+  const mine = `FROM history WHERE equipment_id = '${String(equipId).replace(/'/g, "''")}'`;
+  const weather = new Set(['outdoor_air_intake_temperature', 'weather_service_air_temperature', 'weather_service_air_dew_point_temperature']);
+  const [row = {}] = await engine.exec(`SELECT MAX(operating_status) AS ran${roles.map((role) => `, COUNT("${role}")${
+    /^weather_/.test(role) && weather.has(role) ? ` + (SELECT COUNT("${role}") FROM weather)` : ''} AS "${role}"`).join('')} ${mine}`);
+  return { silent: new Set(roles.filter((role) => !Number(row[role]))), off: row.ran != null && Number(row.ran) <= 0.05 };
+}
+/** Why a rule had no covered time: the input that sent nothing, the equipment being off, or too little data at one time. */
+function noCoveredTimeReason(rule, bound, { silent, off }) {
+  const quiet = (names) => names.filter((role) => silent.has(role) && !FILLED_ROLES.has(role));
+  const missing = [quiet(rule.required), quiet(rule.optional.filter((role) => /^weather_service_/.test(role))),
+    quiet(rule.optional.filter((role) => bound[role]))];
+  if (missing[0].length) return `no readings in the window from ${missing[0].join(', ')}`;
+  if (off) return 'equipment off the whole window';
+  const names = missing.find((list) => list.length);
+  return names ? `no readings in the window from ${names.join(', ')}` : 'not enough data at the same time to judge';
+}
 function runProofGateOn(rule, ruleTpl, tunedHere) {
   if (!rule || rule.operating_status !== 'gated') return false;
   const rp = tunedHere && tunedHere.parameters && tunedHere.parameters.rule_params;
@@ -57,4 +80,4 @@ function runReport(s, windowHours) {
   return lines;
 }
 
-module.exports = { FAN_BINDING_REASON, noFanBinding, runProofGateOn, modelProblemOf, runReport };
+module.exports = { FAN_BINDING_REASON, noFanBinding, windowContents, noCoveredTimeReason, runProofGateOn, modelProblemOf, runReport };

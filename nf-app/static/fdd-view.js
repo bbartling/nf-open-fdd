@@ -8,11 +8,11 @@
 //                 fault and never insufficient (#1775)
 //   pass          assessed, no fault
 //   skipped       the rule did not run here: no run proof, missing inputs, a rule that reads meter data, ...
-//   insufficient  ran without enough data: no covered time (equipment off the whole window), stale or missing input data,
+//   insufficient  ran without enough data: no covered time (equipment off, or an input missing), stale or missing input data,
 //                 or no result written yet
 // Needs: model.js (has), fdd.js (equipRules rows passed in).
 
-/** @typedef {{ ruleId: string, equipId: string, rule: any, row: any, result: any, status: string, faultHours: number|null, reason: string, correlation: any, value: number|null, unit: string }} FddEntry */
+/** @typedef {{ ruleId: string, equipId: string, rule: any, row: any, result: any, status: string, faultHours: number|null, reason: string, note?: string, correlation: any, value: number|null, unit: string }} FddEntry */
 
 const FDD_STATUSES = Object.freeze(["fault", "insufficient", "metric", "pass", "skipped"]);
 const FDD_STATUS_LABELS = Object.freeze({ fault: "Faults", metric: "Metrics", pass: "Pass", skipped: "Skipped", insufficient: "Insufficient" });
@@ -30,7 +30,8 @@ function fddPlainReason(attrs = {}, row = null) {
   const reason = String(attrs.fddReason || "");
   if (/^no_run_proof/.test(reason)) return "no run proof: no fan / pump status or command on this equipment or the one feeding it";
   if (attrs.fddStatus === "stale") return "input data is stale (no recent samples)";
-  if (/not running|no covered|covered time/i.test(reason)) return "equipment off the whole window (nothing to assess)";
+  if (/^not running|^equipment off/i.test(reason)) return "equipment off the whole window (nothing to assess)";
+  if (/covered_hours 0/.test(reason)) return "not enough data to judge";    // written before 5.2.2: the cause is not known
   if (/sensor not assessed/i.test(reason)) return "sensor not assessed (no covered time)";
   if (reason) return reason.replace(/_/g, " ");
   if (row && row.pointInputs === false) return "uses utility / meter data, not points";
@@ -59,12 +60,13 @@ function fddEntryOf(row, result) {
   else status = "pass";
   const reason = status === "fault" || status === "pass" || status === "metric" ? ""
     : (fddPlainReason(attrs, row) || (result ? (metric ? "no value written yet" : "") : "no result written yet"));
+  const note = (status === "fault" || status === "pass") && /^outdoor air from web/.test(String(attrs.fddReason || "")) ? String(attrs.fddReason) : "";
   const correlation = status === "fault" ? fddCorrelationOf(attrs) : null;
   // a metric's unit: the point's SI unit, else (5.0.21 points were written without one) the output column's unit
   const metricUnits = typeof FDD_METRIC_UNITS === "undefined" ? {} : FDD_METRIC_UNITS;
   const unit = metric ? String(attrs.unit || (result && result.units) || metricUnits[attrs.fddOutput] || "") : "";
   return { ruleId: row.rule.id, equipId: idOf(row.equip), rule: row.rule, row, result, status,
-    faultHours: status === "skipped" || metric ? null : faultHours, reason, correlation,
+    faultHours: status === "skipped" || metric ? null : faultHours, reason, note, correlation,
     value: status === "metric" ? Number(latest) : null, unit };
 }
 
