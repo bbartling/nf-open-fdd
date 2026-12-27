@@ -16,7 +16,7 @@ const {
   resultKey, resultUuid, sensorResultUuid, timelineUuid, timelineSamples, timelineRecords,
   resultValue, equipmentResult, resultRecords,
 } = require('./fdd-results.js');
-const { noFanBinding, FAN_BINDING_REASON, runProofGateOn, modelProblemOf, runReport } = require('./fdd-report.js');
+const { noFanBinding, FAN_BINDING_REASON, windowContents, noCoveredTimeReason, runProofGateOn, modelProblemOf, runReport } = require('./fdd-report.js');
 const {
   applyOatPolicy, siteOccupancy, siteZoneFraction, siteZoneBandFor, ZONE_FRACTION_ROLE, zoneScopesText,
 } = require('./fdd-oat-occ-zone.js');
@@ -25,6 +25,17 @@ const {
   engineStopped, pickEngine, loadRoleLimitOverrides, duckdbPin, parquetDirOf,
 } = require('./fdd-engine-pick.js');
 const { exportToBacnet } = require('./fdd-bacnet.js');
+
+const OAT_ROLE = 'outdoor_air_intake_temperature';
+const WEB_OAT_NOTE = "outdoor air from web weather: the site's own sensor sent nothing in the window";
+
+/** Which inputs of these rules the loaded window really holds; null when it cannot be read (the reasons then stay general). */
+async function inputContents(engine, equipId, pack, runnable, log) {
+  if (typeof engine.exec !== 'function') return null;
+  const columns = new Set(pack.contract.history.map((c) => c.name));
+  const roles = [...new Set([OAT_ROLE, ...runnable.flatMap((r) => [...r.required, ...r.optional])])].filter((role) => columns.has(role));
+  try { return await windowContents(engine, equipId, roles); } catch (e) { log(`${equipId}: could not read which inputs are silent (${errText(e)})`); return null; }
+}
 
 /**
  * @typedef {{ engine?: string, windowHours?: number, equips?: string[], dryRun?: boolean,
@@ -168,7 +179,7 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
             summary.oat.local_points.push({ site: siteId, equip: equipId, point: oat.local.name });
             log(`${equipId}: no web weather bound, using the local outside-air sensor "${oat.local.name}" for weather_service_air_temperature`);
           }
-          if (oat.skipped.length) log(`${equipId}: ${oat.skipped.join(', ')} skipped: no outside-air temperature (weather disabled)`);
+          if (oat.skipped.length) log(`${equipId}: ${oat.skipped.join(', ')} skipped: no outside-air temperature (${weatherOn ? 'no web weather bound' : 'weather disabled'})`);
         }
         for (const r of bound) {
           if (!r.runnable) reasons.set(r.rule.id, r.skipReason || `required roles missing (${r.missing.length ? r.missing.join(', ') : 'no input role is bound'})`);
@@ -317,10 +328,12 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
           const conversions = conversionsOf(roles, si, sweepSensors);
           if (typeof engine.coverage === 'function' && !zsf && !sharesPoint) {
             try {
-              const cov = await timer.run('parquet.coverage', () => engine.coverage(uuids), { detail: `${uuids.length} points` });
+              const cov = await timer.run('parquet.coverage', () => engine.coverage(uuids, { siteId, equipId }), { detail: `${uuids.length} points` });
               const rows = uuids.map((id) => cov[id]);
               const gap = rows.some((r, i) => !r || r.min_ms == null || r.min_ms > from || r.conv !== conversions[uuids[i]]);
-              if (!gap && rows.length) fetchFrom = Math.min(to, Math.min(...rows.map((r) => r.max_ms)) + step * 1000);
+              // from the newest stored bucket on: it may have been read half full, and an empty one after it needs its value
+              const newest = Math.min(...rows.map((r) => (r ? r.max_ms : to)));
+              if (!gap && rows.length) fetchFrom = newest + step * 1000 >= to ? to : newest;
             } catch (e) {
               log(`${equipId}: parquet coverage failed (${errText(e)}); reading the full window`);
               fetchFrom = from;
@@ -376,6 +389,7 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
         const timelines = [];         // { records, series } per fault rule with a timeline_sql
         const dbRows = [];            // timescale: rows for fdd.rule_result
         const corrIntervals = [];    // confirmed fault spans; linked after every rule has run
+        const contents = await inputContents(engine, equipId, pack, runnable, log);
         tuning.forEquip(siteId, equipId);                         // keep SV-LIMITS summary counter / validation up to date
         for (const r of runnable) {
           let tunedHere = tuning.forRule(siteId, equipId, r.rule.id);
@@ -406,6 +420,7 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
           for (const sensor of ruleSensors) if (!ruleRows.some((x) => x.equipment_id === equipId && x.series_id === sensor.point.uuid)) {
             ruleRows.push({ equipment_id: equipId, series_id: sensor.point.uuid, sensor_role: sensor.role, fault_hours: null, covered_hours: 0 });
           }
+          const perSensorRule = Boolean(packRule.output_columns?.includes('series_id'));
           const row = equipmentResult(packRule, ruleRows, equipId,
             Object.fromEntries(ruleSensors.map((sensor) => [sensor.point.uuid, sensor.point.dis || sensor.point.name || sensor.point.uuid])));
           const out = resultValue(packRule, row);
@@ -424,7 +439,11 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
               summary.airref_rules = (summary.airref_rules || 0) + 1;
             }
           }
-          if (noFanBinding(r, proof, out, gateOn)) out.reason = FAN_BINDING_REASON;
+          const unexplained = out.status === 'not-assessed' && !noProof && (out.coverage === 0 || /^no_active_time$| is null$/.test(out.reason));
+          const why = contents && unexplained && !(perSensorRule && !(gateOn && contents.noProof)) ? noCoveredTimeReason(r, roles, contents, gateOn ? proof : null) : '';
+          if (noFanBinding(r, proof, out, gateOn, contents)) out.reason = FAN_BINDING_REASON;
+          else if (why) out.reason = why;
+          else if (contents && out.status !== 'not-assessed' && contents.silent.has(OAT_ROLE) && r.bound?.[OAT_ROLE]?.length && packRule.sql.includes('wx_oa')) out.reason = WEB_OAT_NOTE;
           const sensorFaultHours = row && row.sensor_fault_hours;
           const perSensor = row && row.sensor_rows || [];
           const sensorById = new Map(ruleSensors.map((sensor) => [sensor.point.uuid, {
@@ -440,7 +459,7 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
             for (const sensorRow of perSensor) {
               const sensor = sensorById.get(sensorRow.series_id) || { series_id: sensorRow.series_id, sensor_role: sensorRow.sensor_role, name: sensorRow.series_id };
               const sensorOut = resultValue(packRule, sensorRow);
-              if (noProof && sensorOut.status === 'not-assessed') sensorOut.reason = out.reason;
+              if ((noProof || why) && sensorOut.status === 'not-assessed') sensorOut.reason = out.reason;
               summary.sensor_results.total++;
               summary.sensor_results[sensorOut.status]++;
               const sensorUuid = sensorResultUuid(key, r.rule.id, sensor.series_id);

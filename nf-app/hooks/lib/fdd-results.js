@@ -25,7 +25,7 @@ const sensorResultUuid = (key, ruleId, seriesId) => nameUuid(`${key}:${ruleId}:$
 const OFDD_RESULT_ATTRS = Object.freeze([
   'fddStatus', 'fddOutput', 'unit', 'fddLastRun', 'fddCoverageHours', 'fddSensorFaultHours',
   'fddOccSource', 'fddReason', 'fddWindowHours', 'equipUuid', 'sensorRef', 'roleRef', 'fddSummary',
-  'fddOutputSince', 'fddCorrelation',
+  'fddOutputSince', 'fddCorrelation', 'fddFaultHours',
 ]);
 
 const FAULT_COLS = ['fault_pct', 'fault_hours'];
@@ -44,7 +44,7 @@ function metricUnit(column) {
 /**
  * What one rule run publishes.
  * @returns {{ kind: string, status: 'ok'|'fault'|'not-assessed', value: any, unit: string,
- *   fault: boolean, column: string, coverage: any, reason: string }}
+ *   fault: boolean, column: string, coverage: any, hours?: number|null, reason: string }}
  */
 function resultValue(packRule, row) {
   const cols = (packRule && packRule.output_columns) || Object.keys(row || {});
@@ -54,6 +54,10 @@ function resultValue(packRule, row) {
     const unit = column === 'fault_pct' ? '%' : 'h';
     const base = { kind: 'fault', unit, fault: true, column, value: null, coverage: null };
     if (!row) return { ...base, status: 'not-assessed', reason: 'rule returned no row (no usable input)' };
+    // a rule that says it did not run (CHW-NOLOAD-1 without a load input) is never a pass, whatever its hours say
+    if (typeof row.status === 'string' && /^(SKIPPED|NOT_ASSESSED)/.test(row.status)) {
+      return { ...base, coverage: 0, status: 'not-assessed', reason: row.status.toLowerCase().replace(/_/g, ' ') };
+    }
     const coverage = cols.includes('covered_hours') ? num(row.covered_hours) : null;
     if (cols.includes('covered_hours') && !(coverage > 0)) {
       return { ...base, coverage: coverage || 0, status: 'not-assessed', reason: 'no covered time in the window (covered_hours 0)' };
@@ -64,7 +68,7 @@ function resultValue(packRule, row) {
       const why = typeof row.assessment === 'string' && row.assessment !== 'assessed' ? row.assessment : `${column} is null`;
       return { ...base, coverage, status: 'not-assessed', reason: why };
     }
-    return { ...base, value, coverage, status: value > 0 ? 'fault' : 'ok', reason: '' };
+    return { ...base, value, coverage, hours: num(row.fault_hours), status: value > 0 ? 'fault' : 'ok', reason: '' };
   }
   const column = cols.find((c) => c !== 'equipment_id') || '';
   const base = { kind: 'metric', unit: metricUnit(column), fault: false, column, value: null, coverage: null };
@@ -115,6 +119,7 @@ function resultRecords({ equipRec, siteId, rule, out, shared, windowHours, key, 
     fddWindowHours: String(windowHours), fddOutput: out.column,
     fddStatus: out.status, fddReason: out.reason || '', fddLastRun: runIso, fddOutputSince: boundary,
     fddCoverageHours: out.coverage == null ? '' : String(out.coverage),
+    fddFaultHours: out.hours == null ? '' : String(out.hours),   // the rule's own hours: a percent is of the judged time, not of the window
     fddSensorFaultHours: sensorFaultHours ? JSON.stringify(sensorFaultHours) : '',
     fddOccSource: occSource || '', equipUuid: equipRec.uuid || '',
     sensorRef: sensor ? sensor.series_id : '', roleRef: sensor ? sensor.sensor_role : '',

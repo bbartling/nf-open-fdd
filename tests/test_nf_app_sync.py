@@ -27,6 +27,15 @@ MANIFEST = {
 }
 
 
+def test_the_app_folder_installed_on_its_own_still_names_its_version(tmp_path):
+    """Installed from a copy without the repository's VERSION file, the app header said 0.0.0."""
+    (tmp_path / "package.json").write_text('{"version": "9.8.7"}', encoding="utf-8")
+    assert sync.version_info(tmp_path)["version"] == "9.8.7"
+    app = Path(__file__).resolve().parents[1] / "nf-app"
+    released = (app.parent / "VERSION").read_text(encoding="utf-8").strip()
+    assert sync.version_info(app)["version"] == released == json.loads((app / "package.json").read_text(encoding="utf-8"))["version"]
+
+
 class FakeClock:
     def __init__(self) -> None:
         self.now = 1000.0
@@ -551,6 +560,35 @@ def test_doctor_reports_weather_disabled_not_a_failure(monkeypatch, tmp_path, ca
     else:
         assert "weather disabled" not in output
         assert sync.weather_enabled({"options": options})
+
+
+@pytest.mark.parametrize(("options", "code"), [
+    ([{"name": "engine", "value": {"string": "duckdb"}}], 0),
+    ([], 0),
+    ([{"name": "engine", "value": {"string": "timescale"}}], 1),
+])
+@pytest.mark.parametrize(("hook_id", "message"), [
+    ("history", "history hook: Timescale connection settings not found (Timescale backend only): set the app option"),
+    ("tuning", "Timescale connection settings not found (the setting has no host or connectionString): set the app option"),
+])
+def test_doctor_skips_the_timescale_only_hook_on_duckdb(monkeypatch, tmp_path, capsys, options, code, hook_id, message):
+    """The dashboard may start the history hook once before it knows the engine. On DuckDB that failure means nothing; an
+    install set to Timescale without a connection is a real failure."""
+    hook = {"id": hook_id, "entryPoint": f"/hooks/{hook_id}.js", "mode": sync.ON_REQUEST}
+    failed = {"state": "STATE_ERROR", "results": {"g": {"error": {"message": message}}}}
+    console = SimpleNamespace(
+        apps=lambda: [{"id": "open-fdd", "hooks": [hook], "options": options}],
+        call=lambda *_: {"runs": [failed]},
+        read_file=lambda *_: b'{"version":"5.0.10"}',
+        probe=lambda *_: (200, {}),
+    )
+    monkeypatch.setattr(sync, "version_info", lambda *_: {"version": "5.0.10"})
+    monkeypatch.setattr(sync, "fdd_freshness", lambda *_: ("pass", "fresh"))
+    monkeypatch.setattr(sync, "find_drift", lambda *_: {})
+    monkeypatch.setattr(sync, "hand_edit_line", lambda *_: ("PASS", "hand edits", "none"))
+    manifest = {"application": {"id": "open-fdd"}, "_dir": tmp_path, "files": {}, "hooks": [hook]}
+    assert sync.cmd_doctor(console, manifest) == code
+    assert (f"[FAIL] hook {hook_id}" in capsys.readouterr().out) is bool(code)
 
 
 @pytest.mark.parametrize("action", ["push", "run", "pull", "diff", "status", "uninstall", "remove-old", "doctor"])

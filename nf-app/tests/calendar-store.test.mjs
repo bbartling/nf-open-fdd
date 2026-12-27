@@ -79,7 +79,7 @@ test("a damaged file is reported and never overwritten", async () => {
   }
 });
 
-test("a folder the app may not write says so in words", { skip: process.getuid?.() === 0 && "root may write anywhere" }, async () => {
+test("a folder the app may not write says so in words", { skip: process.platform === "win32" ? "Windows does not make a folder read-only" : process.getuid?.() === 0 && "root may write anywhere" }, async () => {
   const config = box();
   fs.chmodSync(config.parquetDir, 0o555);
   const r = await ask(config, "save", { overrides: doc("12:00") });

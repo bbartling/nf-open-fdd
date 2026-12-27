@@ -371,6 +371,8 @@ async function syncPoints(client, { siteId = "", equipId, rows }) {
  * clamp and does not look at role names or units to guess one. Roles siPlan skipped are not passed in.
  * Timestamps are the source sample times (no time_bucket). Duplicate (point_key, ts) rows collapse with MAX(value); after
  * the wide pivot, duplicate (equipment_id, timestamp_utc) rows collapse again (sql/fdd/input_contract.json history_grain).
+ * Roles read on another device's clock (borrowed run proof, weather) are then carried onto the equipment's own rows by the
+ * pack's history_align_sql (#49): never a bucket, never a later value, never past the cap named in the contract.
  * sensorSeries is the validated sweep binding list with a canonical SI unit per UUID.
  * Returns counts of wide history rows and long sensor rows, plus wide roles and SI units.
  */
@@ -383,7 +385,7 @@ async function loadHistory(client, { pack, equipId, siteId = "", roleToUuid, uni
   const roles = Object.entries(roleToUuid || {}).filter(([r]) => histCols.has(r) && r !== "equipment_id" && r !== "timestamp_utc");
   await createTempTables(client, pack);
   const bools = new Set(booleanRoles);
-  const { replaceHistoryDedup } = require("./history-dedup.js");
+  const { replaceHistoryDedup, alignHistory } = require("./history-dedup.js");
 
   const pointKeys = [...new Set(roles.map(([, u]) => u))];
   const params = [iso(from), iso(to), pointKeys, equipId, String(siteId ?? "")];
@@ -472,6 +474,8 @@ async function loadHistory(client, { pack, equipId, siteId = "", roleToUuid, uni
        SELECT timestamp_utc, ${wcols.map(quoteId).join(", ")} FROM pg_temp.history
        WHERE ${wcols.map((n) => `${quoteId(n)} IS NOT NULL`).join(" OR ")}`);
   }
+  await client.query("ANALYZE pg_temp.history");
+  await alignHistory(pack, { run: (sql) => client.query(sql), postgres: true });
   // Autovacuum never analyzes temp tables: without statistics the planner guesses row counts and can pick nested-loop
   // joins for the rules' window / as-of CTEs (minutes instead of seconds on a week of 5-min data). Analyze what we loaded.
   for (const t of Object.keys(pack.contract)) await client.query(`ANALYZE pg_temp.${quoteId(t)}`);

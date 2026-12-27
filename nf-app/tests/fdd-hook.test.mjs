@@ -59,7 +59,7 @@ function fakeHttp(extraPoints = [], fns = {}, opts = {}) {
     async get(p) {
       if (p.startsWith("/api/v1/platform/info")) return { data: { resources: [{ memory: { totalBytes: String(1024 ** 3) } }] } };
       if (p.startsWith("/api/v1/point/data?")) {
-        assert.match(p, /window=300s&method=AVERAGE/);
+        assert.match(p, /window=300s&method=LAST/);
         const uuids = [...p.matchAll(/uuids=([^&]+)/g)].map((m) => decodeURIComponent(m[1]));
         const f = { "u-FANC": () => 1, "u-FANS": (t) => ((t / 3600e3) % 2 < 1 ? 1 : 0), "u-OAT": () => 55, ...fns };
         if (opts.noHistory) return { data: { data: uuids.map((u) => ({ uuid: u, values: [] })) } };
@@ -305,6 +305,7 @@ test("fdd status: covered fault rule is ok at 0 and fault above 0, with coverage
   assert.deepEqual(ok.dataFor("CMD-1").map((d) => d.values[0].real), [0], "a covered healthy 0 is published");
   const bad = await runScripted({ "CMD-1": [{ equipment_id: "AHU-1", fault_pct: 12.5, fault_hours: 3, covered_hours: 24 }], "FAN-RUNTIME-HOURS": FAN_OK });
   assert.equal(bad.model("CMD-1").attrs.fddStatus, "fault");
+  assert.equal(bad.model("CMD-1").attrs.fddFaultHours, "3", "the rule's own hours go with the percent");
   assert.deepEqual(bad.dataFor("CMD-1").map((d) => d.values[0].real), [12.5]);
 });
 
@@ -551,6 +552,12 @@ test("fdd status: resultValue contract", () => {
   assert.equal(hook.resultValue(f, { fault_pct: 0, fault_hours: 0, covered_hours: 2 }).status, "ok");
   assert.equal(hook.resultValue(f, { fault_pct: 1, fault_hours: 1, covered_hours: 2 }).status, "fault");
   assert.equal(hook.resultValue({ output_columns: ["equipment_id", "fault_hours", "covered_hours"] }, { fault_hours: 2, covered_hours: 4 }).unit, "h");
+  // a rule that says it did not run is never "ok", whatever its hours say (CHW-NOLOAD-1 without a load input)
+  for (const status of ["SKIPPED_MISSING_ROLES", "NOT_ASSESSED"]) {
+    const skipped = hook.resultValue({ output_columns: [...F_COLS, "status"] }, { fault_pct: 0, fault_hours: 0, covered_hours: 23.9, status });
+    assert.deepEqual([skipped.status, skipped.value, skipped.coverage, skipped.reason], ["not-assessed", null, 0, status.toLowerCase().replaceAll("_", " ")]);
+  }
+  assert.equal(hook.resultValue({ output_columns: [...F_COLS, "status"] }, { fault_pct: 0, fault_hours: 0, covered_hours: 2, status: "PASS" }).status, "ok");
   const m = hook.resultValue({ output_columns: ["equipment_id", "x", "y"] }, { x: 0, y: 5 });
   assert.deepEqual([m.status, m.value, m.fault, m.column], ["ok", 0, false, "x"]);
 });
@@ -875,6 +882,29 @@ test("fdd hook: a VAV's run proof is its AHU's fan status (airRef); a VAV with n
     });
   }
 }
+test("a rule without covered time names the input that sent nothing, and says \"off\" only when the equipment was off", async () => {
+  const { windowContents, noCoveredTimeReason } = require("../hooks/lib/fdd-report.js");
+  const rule = { required: ["cooling_valve_position_command"], optional: ["weather_service_air_temperature", "supply_fan_command", "operating_status"] };
+  const why = async (row, bound = { cooling_valve_position_command: {} }, proof = null) => {
+    const seen = [];
+    const contents = await windowContents({ exec: async (sql) => { seen.push(sql); return [row]; } }, "AHU'1", [...rule.required, ...rule.optional]);
+    assert.match(seen[0], /equipment_id = 'AHU''1'$/); assert.match(seen[0], /COUNT\("weather_service_air_temperature"\) FROM weather/);
+    return noCoveredTimeReason(rule, bound, contents, proof);
+  };
+  const all = { ran: 1, cooling_valve_position_command: 9, weather_service_air_temperature: 9, supply_fan_command: 9, operating_status: 9 };
+  assert.match(await why({ ...all, cooling_valve_position_command: 0 }), /no readings .* cooling_valve_position_command$/);
+  assert.match(await why({ ...all, weather_service_air_temperature: 0 }), /no readings .* weather_service_air_temperature$/);
+  assert.equal(await why({ ...all, ran: 0 }), "equipment off the whole window");
+  assert.match(await why({ ...all, supply_fan_command: 0 }), /not enough data/, "a role that is not bound is not a missing input");
+  assert.match(await why({ ...all, supply_fan_command: 0 }, { supply_fan_command: {} }), /no readings .* supply_fan_command$/);
+  assert.match(await why(all), /not enough data/);
+  assert.equal(await why({ ...all, running_0: 0 }), "no readings from cooling_valve_position_command while the equipment ran");
+  assert.equal(await why({ ...all, share: 0.02 }), "the equipment ran for less than 5 % of the window");
+  const silentFan = { ...all, ran: null, operating_status: 0 }, fan = { role: "supply_fan_operating_status", equip: "AHU-7" };
+  assert.equal(await why(silentFan, undefined, { ...fan, tier: "feeder" }), "no readings in the window from supply_fan_operating_status of AHU-7 (its run proof)");
+  assert.equal(await why(silentFan, undefined, { ...fan, tier: "own" }), "no readings in the window from supply_fan_operating_status (its run proof)");
+});
+
 test("nf#25: an AHU proven only by its feeder, with a fan-state rule at covered_hours 0, names the missing fan point", () => {
   const f = { output_columns: ["equipment_id", "fault_hours", "covered_hours"] };
   const out = hook.resultValue(f, { fault_hours: null, covered_hours: 0 });
@@ -887,6 +917,10 @@ test("nf#25: an AHU proven only by its feeder, with a fan-state rule at covered_
   assert.equal(hook.noFanBinding(fanRule, { found: true, tier: "own", via: "self" }, out, true), false);
   assert.equal(hook.noFanBinding(fanRule, feeder, out, false), false);
   assert.equal(hook.noFanBinding({ required: ["supply_air_temperature"], optional: [] }, feeder, out, true), false);
+  // the box's own damper, or the fan status that is bound, is silent: that is the cause, not a missing binding
+  assert.equal(hook.noFanBinding(fanRule, feeder, out, true, { silent: new Set(["mixed_air_temperature"]) }), false);
+  assert.equal(hook.noFanBinding(fanRule, feeder, out, true, { silent: new Set(), noProof: true }), false);
+  assert.equal(hook.noFanBinding(fanRule, feeder, out, true, { silent: new Set() }), true);
   const covered = hook.resultValue(f, { fault_hours: null, covered_hours: 2 });
   assert.equal(hook.noFanBinding(fanRule, feeder, covered, true), false);
 });

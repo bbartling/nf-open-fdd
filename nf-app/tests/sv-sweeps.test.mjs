@@ -183,7 +183,9 @@ test("all five sweeps return separate rows and timelines for same-role sensors",
       const a = await pg.query(rule);
       assert.equal(a.length, 2, `${rule} returns both series`);
       assert.deepEqual(new Set(a.map((row) => row.sensor_role)), new Set(["discharge_air_temperature"]), `${rule} keeps role descriptive`);
-      assert.ok(a.every((row) => Number(row.covered_hours) > 0), `${rule} reports per-series coverage`);
+      // a quarter of an hour is too short to call a sensor flat: SV-FLATLINE compares over an hour and does not judge it
+      assert.ok(a.every((row) => (Number(row.covered_hours) > 0) === (rule !== "SV-FLATLINE")), `${rule} reports per-series coverage`);
+      if (rule === "SV-FLATLINE") continue;
       const timelines = await pg.timeline(rule);
       assert.ok(timelines.some((row) => row.series_id === "series-fault"), `${rule} timeline has fault sensor`);
       assert.ok(timelines.some((row) => row.series_id === "series-healthy"), `${rule} timeline has healthy sensor`);
@@ -278,7 +280,7 @@ test("three same-role SI sensors isolate fault, healthy zero, insufficient histo
     });
     // Out of range during supply_fan_operating_status = 0 (minutes 0..30) must NOT score when gated,
     // while minutes 60..150 (supply_fan_operating_status = 1) trigger SV-RANGE, SV-FLATLINE, SV-SPIKE, and SV-RATE.
-    let faultVal = 22.0 + (i % 3) * 0.25;
+    let faultVal = 22.0 + (i % 3) * 0.05;    // fine steps: an hour without a change is flat (0.25 K steps would need 4.5 h)
     if (minute <= 30) faultVal = 75.0;
     else if (minute === 50 || minute === 60) faultVal = 75.0;
     else if (minute === 55) faultVal = 20.0;

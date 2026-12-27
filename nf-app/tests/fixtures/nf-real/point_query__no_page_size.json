@@ -10,6 +10,7 @@
  "response": {
   "status": 200,
   "contentType": "application/json",
+  "headers": {},
   "body": {
    "points": [],
    "totalCount": "882",

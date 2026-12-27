@@ -24,9 +24,10 @@ function applyOatPolicy(rows, { localOat, weatherOn, canSubstitute }) {
       if (out.source === 'none') out.source = 'local';
       continue;
     }
-    if (weatherOn) continue;                                   // nothing bound yet: old behaviour
+    if (weatherOn && !(compares && localOat)) continue;        // nothing bound yet: old behaviour
     r.runnable = false;
-    r.skipReason = compares
+    r.skipReason = weatherOn ? 'needs web weather to compare with the equip outside-air sensor, and no web weather point is bound'
+      : compares
       ? 'needs web weather to compare with the equip outside-air sensor, and weather is disabled (app option weather=false)'
       : `needs an outside-air temperature: weather is disabled (app option weather=false) and ${localOat ? 'the local sensor cannot be used on the timescale engine' : 'this equip has no outside-air temperature sensor tagged'}`;
     out.skipped.push(r.rule.id);

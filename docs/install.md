@@ -119,7 +119,7 @@ install cannot move Parquet folders.
 
 ## Timescale option and schema preflight
 
-The app runs Node `@duckdb/node-api` 2.0.1-r.1 (Parquet on disk) unless this is the Timescale build. `sqlite` and `pglite` are rejected and the message names `duckdb`. A DuckDB package that does not load stops the run. For Timescale, configure the app option
+The app runs Node `@duckdb/node-api` 2.0.1-r.1 (Parquet on disk) unless this is the Timescale build. `sqlite` and `pglite` are rejected and the message names `duckdb`. DuckDB 2 needs a processor with AVX2; without it the run stops with "illegal instruction" (use Timescale there). A DuckDB package that does not load stops the run. For Timescale, configure the app option
 `timescale` as a JSON string or PostgreSQL URL, then apply `core.sql`, `adapter_nf.sql` and `install.sql` (in that
 order, `psql -v ON_ERROR_STOP=1 -1`) using a database installer role. Give the hooks a separate least-privilege runtime role. See the
 [`nf-app/timescale` guide](https://github.com/bbartling/open-fdd/tree/master/nf-app/timescale).

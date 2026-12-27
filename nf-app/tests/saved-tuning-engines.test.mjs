@@ -9,6 +9,7 @@ const { createEngine, releaseDuckDb } = require("../hooks/lib/engines.js");
 const pack = {
   helper_functions: [],
   duckdb_helpers_sql: "SELECT 1",
+  history_align_sql: "SELECT * FROM history",
   contract: { history: [
     { name: "equipment_id", type: "text" },
     { name: "timestamp_utc", type: "timestamp" },

@@ -1,9 +1,46 @@
 const FAN_BINDING_REASON = "no covered time: bind this unit's supply fan status or command (its run proof resolves only through the feeding equipment)";
-function noFanBinding(r, proof, out, gateOn) {
+function noFanBinding(r, proof, out, gateOn, contents = null) {
+  if (contents && (contents.noProof || (r.required || []).some((role) => contents.silent.has(role) && !FILLED_ROLES.has(role)))) return false;    // a silent input is the cause
   if (!gateOn || !proof || !proof.found || proof.tier !== 'feeder') return false;
   if (out.status !== 'not-assessed' || out.coverage !== 0) return false;
   const roles = [...(r.required || []), ...(r.optional || [])];
   return roles.includes('supply_fan_operating_status') || roles.includes('supply_fan_command');
+}
+const FILLED_ROLES = new Set(['operating_status', 'occupancy_status', 'zone_satisfied_fraction']);   // from other points or a calendar
+/**
+ * What the loaded window holds of one equipment: which of these roles have any reading, which have none while it ran, and whether it
+ * ever ran (`noProof`: nobody knows, the run proof itself sent nothing).
+ * @param {{ exec: (sql: string) => Promise<any[]> }} engine @param {string} equipId @param {string[]} roles history columns
+ * @returns {Promise<{ silent: Set<string>, silentRunning: Set<string>, off: boolean, noProof: boolean, brief: boolean }>}
+ */
+async function windowContents(engine, equipId, roles) {
+  const mine = `FROM history WHERE equipment_id = '${String(equipId).replace(/'/g, "''")}'`;
+  const weather = new Set(['outdoor_air_intake_temperature', 'weather_service_air_temperature', 'weather_service_air_dew_point_temperature']);
+  const [row = {}] = await engine.exec(`SELECT MAX(operating_status) AS ran, AVG(CASE WHEN operating_status > 0.05 THEN 1.0 ELSE 0.0 END) AS share${roles.map((role, i) =>
+    `, COUNT(CASE WHEN operating_status > 0.05 THEN "${role}" END) AS running_${i}`).join('')}${roles.map((role) => `, COUNT("${role}")${
+    /^weather_/.test(role) && weather.has(role) ? ` + (SELECT COUNT("${role}") FROM weather)` : ''} AS "${role}"`).join('')} ${mine}`);
+  return { silent: new Set(roles.filter((role) => !Number(row[role]))),
+    silentRunning: new Set(roles.filter((role, i) => Number(row.ran) > 0.05 && Number(row[`running_${i}`]) === 0 && !(weather.has(role) && Number(row[role])))),
+    off: row.ran != null && Number(row.ran) <= 0.05, noProof: row.ran == null, brief: Number(row.ran) > 0.05 && Number(row.share) < 0.05 };
+}
+/**
+ * Why a rule has no result: the input that sent nothing (at all, or while the equipment ran), a silent run proof, the equipment being
+ * off, or too little data at one time. `proof` names the point the run proof comes from, on a gated rule.
+ */
+function noCoveredTimeReason(rule, bound, { silent, silentRunning, off, noProof, brief }, proof = null) {
+  const quiet = (names, from = silent) => names.filter((role) => from.has(role) && !FILLED_ROLES.has(role));
+  const missing = [quiet(rule.required), quiet(rule.optional.filter((role) => /^weather_service_/.test(role))),
+    quiet(rule.optional.filter((role) => bound[role]))];
+  if (missing[0].length) return `no readings in the window from ${missing[0].join(', ')}`;
+  if (noProof && proof) return `no readings in the window from ${proof.role}${proof.tier === 'feeder' ? ` of ${proof.equip}` : ''} (its run proof)`;
+  if (off) return 'equipment off the whole window';
+  const whileRunning = quiet(rule.required, silentRunning);
+  if (whileRunning.length) return `no readings from ${whileRunning.join(', ')} while the equipment ran`;
+  const names = missing.find((list) => list.length);
+  if (names) return `no readings in the window from ${names.join(', ')}`;
+  const optional = quiet(rule.optional.filter((role) => bound[role]), silentRunning);
+  if (optional.length) return `no readings from ${optional.join(', ')} while the equipment ran`;
+  return brief ? 'the equipment ran for less than 5 % of the window' : 'not enough data to judge, or an optional input it needs is not mapped';
 }
 function runProofGateOn(rule, ruleTpl, tunedHere) {
   if (!rule || rule.operating_status !== 'gated') return false;
@@ -57,4 +94,4 @@ function runReport(s, windowHours) {
   return lines;
 }
 
-module.exports = { FAN_BINDING_REASON, noFanBinding, runProofGateOn, modelProblemOf, runReport };
+module.exports = { FAN_BINDING_REASON, noFanBinding, windowContents, noCoveredTimeReason, runProofGateOn, modelProblemOf, runReport };

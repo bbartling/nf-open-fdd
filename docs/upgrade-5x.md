@@ -6,6 +6,12 @@ nav_order: 2
 
 # Upgrading
 
+## To 5.2.2
+
+Push the new version. No database step after 5.2.1. **TimescaleDB:** expect more faults than 5.2.0 and 5.2.1 showed, because rules that
+need the air handler's run proof or the weather work again. **DuckDB:** VAV boxes can show more fault hours too, from the first run on; that run
+may read the whole window again. Results already stored for earlier windows stay as they are.
+
 ## To 5.2.1
 
 **DuckDB:** push the new version. The first run reads the whole window again. Nothing else to do.

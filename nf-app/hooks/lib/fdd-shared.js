@@ -61,13 +61,14 @@ const scalar = (v) => {
   return null;
 };
 
-/** {uuid: Map(bucketMs -> value)} on the pack grid, NF resamples (AVERAGE per window). */
+/** {uuid: Map(bucketMs -> value)} on the pack grid: the LAST reading of each window, as the TimescaleDB engine takes it. An average
+ *  is a value the point never had: 41.2 from a sensor that shows whole percent, 0.4 from a fan status. */
 async function fetchHistory(http, uuids, fromMs, toMs, stepSec) {
   const out = Object.fromEntries(uuids.map((u) => [u, new Map()]));
   for (let i = 0; i < uuids.length; i += 20) {
     const chunk = uuids.slice(i, i + 20);
     const qs = chunk.map((u) => 'uuids=' + encodeURIComponent(u)).join('&')
-      + `&from=${new Date(fromMs).toISOString()}&to=${new Date(toMs).toISOString()}&window=${stepSec}s&method=AVERAGE`;
+      + `&from=${new Date(fromMs).toISOString()}&to=${new Date(toMs).toISOString()}&window=${stepSec}s&method=LAST`;
     const { data } = await http.get('/api/v1/point/data?' + qs);
     for (const series of (data && data.data) || []) {
       const m = out[series.uuid];
@@ -80,7 +81,18 @@ async function fetchHistory(http, uuids, fromMs, toMs, stepSec) {
       }
     }
   }
+  for (const m of Object.values(out)) holdOverOneBucket(m, stepSec * 1e3);
   return out;
+}
+
+/**
+ * A poll that arrives a second early or late around a bucket mark leaves two samples in one bucket and none in the next. One
+ * empty bucket between two filled ones takes the value before it. A longer gap stays a gap.
+ */
+function holdOverOneBucket(m, stepMs) {
+  for (const t of [...m.keys()]) {
+    if (!m.has(t + stepMs) && m.has(t + 2 * stepMs)) m.set(t + stepMs, m.get(t));
+  }
 }
 
 const tsMs = (ts) => { const t = Date.parse(String(ts).replace(/(\.\d{3})\d+/, '$1')); return Number.isFinite(t) ? t : null; };

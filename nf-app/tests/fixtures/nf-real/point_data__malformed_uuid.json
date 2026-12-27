@@ -7,6 +7,7 @@
  "response": {
   "status": 400,
   "contentType": "application/grpc",
+  "headers": {},
   "body": {
    "$kind": "empty"
   }
