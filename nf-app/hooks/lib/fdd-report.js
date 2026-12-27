@@ -26,7 +26,7 @@ function noCoveredTimeReason(rule, bound, { silent, off }) {
   if (missing[0].length) return `no readings in the window from ${missing[0].join(', ')}`;
   if (off) return 'equipment off the whole window';
   const names = missing.find((list) => list.length);
-  return names ? `no readings in the window from ${names.join(', ')}` : 'not enough data at the same time to judge';
+  return names ? `no readings in the window from ${names.join(', ')}` : 'not enough data to judge, or an optional input it needs is not mapped';
 }
 function runProofGateOn(rule, ruleTpl, tunedHere) {
   if (!rule || rule.operating_status !== 'gated') return false;

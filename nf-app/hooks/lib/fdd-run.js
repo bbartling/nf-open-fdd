@@ -441,6 +441,7 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
           }
           if (noFanBinding(r, proof, out, gateOn)) out.reason = FAN_BINDING_REASON;
           else if (contents && !noProof && out.status === 'not-assessed' && out.coverage === 0 && !perSensorRule) out.reason = noCoveredTimeReason(r, roles, contents);
+          else if (contents && contents.off && !noProof && out.status === 'not-assessed' && / is null$/.test(out.reason)) out.reason = 'equipment off the whole window';
           else if (contents && out.status !== 'not-assessed' && contents.silent.has(OAT_ROLE) && r.bound?.[OAT_ROLE]?.length && packRule.sql.includes('wx_oa')) out.reason = WEB_OAT_NOTE;
           const sensorFaultHours = row && row.sensor_fault_hours;
           const perSensor = row && row.sensor_rows || [];
