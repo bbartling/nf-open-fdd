@@ -458,7 +458,7 @@ test("VAV box plots: one box per VAV from the hook's statistics, display units, 
   assert.deepEqual(Array.from(o.series[1].data[0].value), ["VAV-1", 99], "outliers are the SQL's samples");
   assert.match(note, /3 box\(es\)/);
   assert.match(note, /3 filtered by the feeding AHU's fan/);
-  assert.match(f.kids[0].children[0].children.map((x) => x.textContent || "").join(""), /Only while the fan runs/);
+  assert.match(f.kids[0].children[0].children.map((x) => x.textContent || "").join(""), /Filter to fan running/);
   // unchecking re-runs the hook with the filter off and says so
   f.checkbox().checked = false;
   f.checkbox().listeners.change();
@@ -726,4 +726,23 @@ test("metering: degree days are C-days (base 18.333 C) inside, F-days (x1.8, bas
   assert.match(f.rendered[0].option.xAxis[1].name, /CDD \(°F·day, base 65\)/);
   assert.match(si.rendered[0].option.xAxis[1].name, /CDD \(°C·day, base 18\.3\)/);
   assert.equal(f.rendered[0].option.series[1].data[0][1], si.rendered[0].option.series[1].data[0][1]);   // kWh untouched
+});
+
+test("metering: per-phase legs are dropped in favour of totals / RTU / solar / building", () => {
+  const m = load().get("rcxPresetMath");
+  const eq = (id, dis) => ({ id, name: dis, rec: { attrs: { dis } } });
+  const p = (dis) => ({ dis, name: dis });
+  assert.equal(m.isMeterLeg(eq("m1", "RTU-1 L2 amps"), p("L2 current")), true);
+  assert.equal(m.isMeterLeg(eq("m2", "Solar total"), p("kWh total")), false);
+  const sources = [
+    { eq: eq("a", "RTU-1"), p: p("L1 kWh"), rate: false },
+    { eq: eq("a", "RTU-1"), p: p("Total kWh"), rate: false },
+    { eq: eq("b", "Solar PV"), p: p("Generated"), rate: false },
+    { eq: eq("c", "Building"), p: p("Main meter"), rate: false },
+  ];
+  const picked = m.pickMeterSources(sources, false);
+  assert.equal(picked.length, 3);
+  assert.ok(picked.some((s) => s.p.dis === "Total kWh"));
+  assert.ok(picked.some((s) => s.p.dis === "Generated"));
+  assert.ok(picked.some((s) => s.p.dis === "Main meter"));
 });

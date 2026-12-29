@@ -20,8 +20,8 @@ sit behind a login; plain HTTP for a trusted LAN, self-signed HTTPS for producti
 | `POST /api/v1/point/query`, `/api/v1/auth/token` (reads; the token call still needs a client id/secret) | open |
 | `POST /api/v1/apps/open-fdd/hooks/{schema,analytics,history}` and `GET` of those hooks' `/runs` | open (read-only hooks; they do not write) |
 | `GET /api/v1/point/updates/data` (live push stream) | open, `flush_interval -1`, Envoy's quiet-stream 504 becomes 204 (see "Live stream") |
-| `GET`/`HEAD /api/v1/apps` (the app list; options can hold a database URL) and `POST .../hooks/{tuning,fdd,fdd-backfill}` | **no login challenge.** Anonymous is 403 and the browser stays quiet. A presented password is checked (200 or 401) |
-| everything else: NF console `/`, single-app config, the `weather` hook, other hooks' `/runs`, schedule and site writes, BACnet writes, `/pgweb` | **basic auth** (401 + `WWW-Authenticate`). Cancelling does not load the page |
+| `GET`/`HEAD /api/v1/apps` (the app list; options can hold a database URL) and `POST .../hooks/{tuning,fdd,fdd-backfill,weather}` | **no login challenge.** Anonymous is 403 and the browser stays quiet. A presented password is checked (200 or 401) |
+| everything else: NF console `/`, single-app config, other hooks' `/runs`, schedule and site writes, BACnet writes, `/pgweb` | **basic auth** (401 + `WWW-Authenticate`). Cancelling does not load the page |
 | `:80` `/` (plain-HTTP profile) or `:443` `/` (HTTPS profile) | 302 to `/api/v1/apps/static/<APP_ID>/` (`APP_ID` placeholder, default `open-fdd`; see "The `/` redirect and app ids"). The redirect itself does not ask for a login. The console stays at `/index.html`. |
 
 Rules live in `routes.caddy`, shared by `Caddyfile` (plain HTTP, either backend) and `Caddyfile.tls` (HTTPS).

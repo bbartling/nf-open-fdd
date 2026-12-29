@@ -111,8 +111,11 @@ Start with a dry run, then advance `cursor` from each answer's `nextCursor` unti
 
 ```http
 POST /api/v1/apps/open-fdd/hooks/fdd-backfill
-{"args": {"dryRun": "true", "chunkHours": "24"}}
+{"dryRun": "true", "chunkHours": "24"}
 ```
+
+NF StartHook normally passes a flat string map (`dryRun`, `chunkHours`, `cursor`, …). Some clients wrap that map in
+`args`; the hook accepts both shapes.
 
 Idempotent: day windows that already have timeline samples spanning the chunk are skipped. Does not change the pinned
 SQL core or `fdd.rule_result` fault percentages.

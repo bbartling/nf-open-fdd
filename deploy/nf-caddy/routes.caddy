@@ -73,7 +73,7 @@
 }
 @quietPost {
 	method POST
-	path /api/v1/apps/open-fdd/hooks/tuning /api/v1/apps/open-fdd/hooks/fdd /api/v1/apps/open-fdd/hooks/fdd-backfill
+	path /api/v1/apps/open-fdd/hooks/tuning /api/v1/apps/open-fdd/hooks/fdd /api/v1/apps/open-fdd/hooks/fdd-backfill /api/v1/apps/open-fdd/hooks/weather
 }
 
 # Access log: one JSON line per request, rolled by size, secrets redacted.

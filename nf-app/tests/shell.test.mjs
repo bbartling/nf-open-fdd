@@ -212,7 +212,7 @@ test("nav order and labels: Overview, Charts, then the rest of the canonical seq
   }
   const sections = [...html.matchAll(/id="tab-([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(sections, ids, "section order matches the nav");
-  assert.match(html, /DuckDB backend/);
+  assert.match(html, /id="engineBuild"[^>]*>Engine…/);
   assert.doesNotMatch(html, /DuckDB build|Timescale build/);
 });
 

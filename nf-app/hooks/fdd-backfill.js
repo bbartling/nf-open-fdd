@@ -1,7 +1,8 @@
 // Timescale-only on-request hook: replay fault_timeline samples over stored input history.
 //
 //   POST /api/v1/apps/open-fdd/hooks/fdd-backfill
-//        {"args": {"dryRun": "true", "cursor": "2026-11-02T00:00:00Z", "chunkHours": "24"}}
+//        {"dryRun": "true", "cursor": "2026-11-02T00:00:00Z", "chunkHours": "24"}
+//        or {"args": {"dryRun": "true", ...}} (same fields; NF StartHook is usually flat)
 //   GET  /api/v1/apps/open-fdd/hooks/fdd-backfill/runs?include_results=true
 //
 // Authenticated only (Caddy @quietPost): not available on the anonymous wall-TV URL.

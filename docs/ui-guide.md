@@ -87,7 +87,11 @@ Registered with `rcxView` in `nf-app/static/`. A panel is omitted when the model
 | `energy-stacked-meters` | Stacked monthly energy by meter | stacked bar | Overview |
 | `bas-vs-web-oat` | BAS vs web outdoor-air temperature | line, band, fault lane | Fault detection |
 | `bas-vs-web-oat-hist` | BAS vs web outdoor-air deviation | bar | hidden |
-| `fdd-sensor-fault` | Sensor with the most sweep faults | heatmap | Fault detection |
+| `fdd-sensor-fault` | Sensor sweep faults (equipment and sensor picker; worst-on-site when FDD hook results exist) | heatmap | Fault detection |
+
+Overview uses **full-width** RCx cards (one column). Analytics **Energy** / **Metering** panels can be shown or hidden; the choice is saved in the browser. Electric metering charts prefer **RTU, solar and building totals** and drop per-phase eGauge-style legs when a total exists.
+
+The header **engine badge** comes from the schema probe (`engine` / `engine_label` in the hook result), not from `engine-build.json` (install recipe). The HTML shows “Engine…” until the probe answers.
 
 kWh twins of the meter views use the same id with `-kwh`. Backends and export limits are on [DuckDB vs Timescale](editions.html).
 

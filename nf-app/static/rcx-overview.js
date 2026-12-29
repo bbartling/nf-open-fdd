@@ -553,7 +553,7 @@
 
   if (MOTOR_ROLES.length) {
     rcxView({
-      id: "motor-weekly", group: "Run hours", title: "Weekly run hours: every motor", wide: true,
+      id: "motor-weekly", group: "Run hours", title: "Weekly run hours: every motor", wide: true, tabHidden: true,
       kinds: [], scope: "site", hours: MOTOR_MAX_WEEKS * 168, fine: true,
       roles: { required: [], anyOf: MOTOR_ROLES, optional: [] },
       render: renderMotorWeekly,
@@ -651,8 +651,8 @@
     });
   }
 
-  // 5.0.20: the Overview draws WEEKLY run hours against the occupancy calendar; the daily view stays registered only.
-  dailyRuntimeView(MOTORS[0], "ahu-runtime-daily", { headline: true, tabHidden: true });
+  // Overview headline: daily run hours (same definition as Charts → Equipment runtime); weekly motors stay on Analytics.
+  dailyRuntimeView(MOTORS[0], "ahu-runtime-daily", { headline: true });
   // Plant motors are drawn by their weekly charts (same clean style, min-run line); the daily versions stay registered only.
   for (const motor of MOTORS.slice(1)) dailyRuntimeView(motor, `runtime-daily-${motor.id}`, { tabHidden: true });
 
@@ -717,7 +717,7 @@
   const MECH_STATUS = ["chiller_operating_status", "compressor_operating_status", "dx_cooling"];
   const MECH_CMD = ["chiller_command", "compressor_cmd", "dx_cool_cmd"];
   rcxView({
-    id: "mech-cooling-hours", group: "Plant", title: "Mechanical cooling hours by outdoor air",
+    id: "mech-cooling-hours", group: "Plant", title: "Mechanical cooling hours by outdoor air", headline: true, wide: true,
     kinds: [], scope: "site", hours: 720, fine: true,
     roles: { required: [], anyOf: [...MECH_STATUS, ...MECH_CMD], optional: ["outdoor_air_intake_temperature"] },
     render: async (el, ctx) => {
