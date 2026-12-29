@@ -118,7 +118,7 @@
   // motor_weekly_runtime.sql). A view requires one signal; the later-signal view only draws
   // equips that lack the preferred one, so no equip is counted twice.
   const MOTORS = [
-    { id: "fan", title: "AHU supply fans", group: "Air handlers", kinds: ["ahu"], signals: ["supply_fan_operating_status", "supply_fan_command"], faults: ["SCHED-247"] },
+    { id: "fan", title: "AHU supply fans", group: "Air handlers", kinds: ["ahu"], signals: ["supply_fan_operating_status", "supply_fan_command"], faults: ["SCHED-247", "SCHED-MOTOR-OFFHRS"] },
     { id: "pump", title: "Pumps", group: "Plant", kinds: ["boiler", "chwPlant", "chiller"], signals: ["pump_operating_status"] },
     { id: "chw-pump", title: "Chilled-water pumps", group: "Plant", kinds: ["chiller", "chwPlant"], signals: ["chilled_water_pump_operating_status", "chilled_water_pump_command"] },
     { id: "cw-pump", title: "Condenser-water pumps", group: "Plant", kinds: ["chiller", "chwPlant", "cooling_tower"], signals: ["condenser_water_pump_command"] },
@@ -881,6 +881,40 @@
         xAxis: { type: "category", data: h.labels, name: `BAS - web (${du})`, nameLocation: "middle", nameGap: 26 },
         yAxis: { type: "value", name: "count" }, series: [{ name: "samples", type: "bar", data: h.counts }] }, null, "bas_web_oat_deviation_hist");
       return `bin = lower edge · mean ${ctx.dispDelta(d.stats.bias, TEMP).value.toFixed(2)} ${du}, max |delta| ${ctx.dispDelta(d.stats.maxAbs, TEMP).value.toFixed(1)} ${du}`;
+    },
+  });
+
+  // Site-wide metric rules (no per-timestamp fault lane in the hook): plot result-point history when present.
+  const SITE_METRIC_RULES = ["ZONE-COMFORT-PCT", "AVG-ZONE-TEMP", "FAN-RUNTIME-HOURS"];
+  rcxView({
+    id: "fdd-site-metrics", group: "Site statistics", title: "Site FDD metrics over time",
+    kinds: [], scope: "site", minEquips: 1, hours: 168, headline: true, wide: true,
+    roles: { required: [], anyOf: ["zone_air_temperature", "supply_fan_command"], optional: [] },
+    render: async (el, ctx) => {
+      const picks = [];
+      for (const eq of ctx.equips) {
+        for (const ruleId of SITE_METRIC_RULES) {
+          const p = rcxRuleResultPoint(ctx.model, eq, ruleId);
+          if (p) picks.push({ ruleId, eq, p });
+        }
+      }
+      if (!picks.length) return "No site metric result points yet (run the FDD hook after the model binds zone temps or fan command).";
+      const cols = {};
+      picks.forEach((x, i) => { cols[`m${i}`] = x.p; });
+      const g = await ctx.aligned(cols, { hours: ctx.hours });
+      const series = picks.map((x, i) => {
+        const si = rcxSiUnit(x.p), arr = [];
+        g.t.forEach((t, j) => { const v = g.cols[`m${i}`][j]; if (v != null) arr.push([t, v]); });
+        const name = picks.length > 2 ? `${x.ruleId} · ${eqName(x.eq)}` : x.ruleId;
+        return lineS(name, rcxDispSeries(arr, si));
+      }).filter((s) => s.data.length);
+      if (!series.length) return "No metric history in this range.";
+      draw(ctx, el, {
+        title: { text: "Site FDD metrics", left: 8, top: 0 }, legend: { top: 26, type: "scroll" },
+        tooltip: { trigger: "axis" }, grid: baseGrid({ top: 56 }), xAxis: { type: "time" },
+        yAxis: { type: "value", name: "value" }, series,
+      }, null, "fdd_site_metrics");
+      return `${series.length} metric series · ${SITE_METRIC_RULES.join(", ")}`;
     },
   });
 })();

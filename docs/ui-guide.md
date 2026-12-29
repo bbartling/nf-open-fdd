@@ -93,6 +93,8 @@ Overview uses **full-width** RCx cards (one column). Analytics **Energy** / **Me
 
 The header **engine badge** comes from the schema probe (`engine` / `engine_label` in the hook result), not from `engine-build.json` (install recipe). The HTML shows “Engine…” until the probe answers.
 
+Chart coverage for all **92** fault rules and **22** analytics SQL templates is documented in [chart-coverage.md](chart-coverage.md) (`python3 scripts/chart_coverage_audit.py` regenerates it).
+
 kWh twins of the meter views use the same id with `-kwh`. Backends and export limits are on [DuckDB vs Timescale](editions.html).
 
 ## Occupancy schedule

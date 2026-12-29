@@ -35,7 +35,8 @@ const PLANT_PANELS = {
 
 test("AHU-only model: run hours show on Overview; scatter and air-side timeseries wait for Analytics", () => {
   const p = panels("ahu", "overview");
-  assert.ok(p.has("motor-weekly"), "motor-weekly shows");
+  assert.ok(p.has("ahu-runtime-daily"), "AHU daily run hours on Overview");
+  assert.ok(p.has("fdd-site-metrics"), "site metrics card plans when fan or zone roles bind");
   for (const id of ["ahu_dats", "economizer-delta"]) assert.ok(!p.has(id), `${id} is not on the default Overview`);
   const more = panels("ahu", "more");
   for (const id of ["ahu_dats", "economizer-delta"]) assert.ok(more.has(id), `${id} is on Analytics`);
@@ -45,7 +46,8 @@ test("AHU-only model: run hours show on Overview; scatter and air-side timeserie
 test("full model: Overview is plant and zone temps; scatter waits for Analytics", () => {
   const p = panels("full", "overview");
   for (const [id, what] of Object.entries(PLANT_PANELS)) assert.ok(p.has(id), `${what} (${id}) shows`);
-  assert.ok(p.has("motor-weekly"), "motor-weekly aggregates every motor");
+  assert.ok(p.has("ahu-runtime-daily"), "daily AHU run hours on Overview");
+  assert.ok(p.has("fdd-site-metrics"), "site metrics when zone/fan roles bind");
   assert.deepEqual(p.get("mech-cooling-hours").sort(), ["AHU-2", "CH-1"], "DX unit and chiller binned together; AHU-1 has no cooling proof");
   assert.deepEqual(p.get("zone_temps").sort(), ["VAV-1", "VAV-2", "VAV-3"], "all zones together");
   for (const id of ["hw_reset_scatter", "chw_reset_scatter", "ahu_dats", "vav_damper_box"]) assert.ok(!p.has(id), `${id} is not fetched on Overview`);

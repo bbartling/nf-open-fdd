@@ -896,8 +896,8 @@
   ahuBox("ahu_mats", "AHU — all MATs (box per AHU)", "Mixed air temperature", "mixed_air_temperature", "temp", "AHU mixed air temperature");
   ahuBox("ahu_rats", "AHU — all RATs (box per AHU)", "Return air temperature", "return_air_temperature", "temp", "AHU return air temperature");
   ahuBox("ahu_dampers", "AHU — OA dampers (box per AHU)", "Outdoor air damper position", "outdoor_air_intake_damper_position_command", "pct", "AHU outdoor air damper position");
-  timeseriesPreset({ id: "fan_speeds", group: "Air handlers", title: "AHU — fan speeds / cmds (timeseries)", kinds: AIR, role: "supply_fan_command" });
-  timeseriesPreset({ id: "duct_static_ts", group: "Air handlers", title: "AHU — duct static + setpoint (timeseries)", kinds: AIR, role: "discharge_air_static_pressure", overlay: "discharge_air_static_pressure_setpoint", rules: ["FC1", "AHU-DUCTHI"] });
+  timeseriesPreset({ id: "fan_speeds", group: "Air handlers", title: "AHU — fan speeds / cmds (timeseries)", kinds: AIR, role: "supply_fan_command", rules: ["PID-HUNT-1"] });
+  timeseriesPreset({ id: "duct_static_ts", group: "Air handlers", title: "AHU — duct static + setpoint (timeseries)", kinds: AIR, role: "discharge_air_static_pressure", overlay: "discharge_air_static_pressure_setpoint", rules: ["FC1", "AHU-DUCTHI", "PID-HUNT-1"] });
 
   rcxView({
     id: "duct_static_box", group: "Air handlers", title: "AHU — duct static, fan on (box)",
