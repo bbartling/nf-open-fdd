@@ -736,11 +736,6 @@ async function queryTimescaleHistoryBatch({ cleanIds, fromMs, toMs, bucket, olde
     to: new Date(toMs).toISOString(),
     ...(bucket ? { bucket: String(bucket) } : {}),
   };
-  if (viewerReadOnly) {     // the history hook needs a login; NF's own history still draws the charts
-    timescaleHistoryState.disabled = true;
-    timescaleHistoryState.reason = "stored history needs a login";
-    return { ok: false, error: timescaleHistoryState.reason, status: 403 };
-  }
   let pid;
   try {
     const started = await api(`/api/v1/apps/${APP_ID}/hooks/history`, body);

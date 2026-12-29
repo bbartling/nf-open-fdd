@@ -71,13 +71,13 @@ test("a tab opened before the model is loaded draws nothing and does not fail", 
   for (const tab of ["overview", "charts", "fdd", "model"]) assert.doesNotThrow(() => p.get("renderTab")(tab));
 });
 
-test("Run, Tune and stored history are not offered or requested without a login", () => {
+test("Run, Tune stay behind login; read-only viewers may call the read-only history hook", () => {
   const html = text("index.html"), app = text("app.js");
   for (const id of ["fddRunNow", "fddTuneOpen"]) assert.match(html, new RegExp(`class="btn needs-login" id="${id}"`));
   assert.match(text("base.css"), /\.read-only-view \.needs-login \{ display: none; \}/);
   assert.match(app, /async function runFddNow\(\) \{\n {2}if \(viewerReadOnly\) return;/);
   assert.match(app, /if \(!viewerReadOnly\) ofddTuning\.renderInline\(/);
-  assert.ok(app.indexOf("if (viewerReadOnly) {     // the history hook") < app.indexOf("/hooks/history`"), "the check comes before the request");
+  assert.ok(!app.includes("stored history needs a login"), "Timescale history is available on the read-only dashboard");
 });
 
 const CALENDAR = { ...occupancy.defaultCalendar("America/Chicago") };
