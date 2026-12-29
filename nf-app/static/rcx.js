@@ -49,7 +49,7 @@ const rcxUi = { ahuOn: null };
 /** @param {RcxViewDef} def */
 function rcxView(def) {
   if (RCX_VIEWS.some((v) => v.id === def.id)) throw new Error(`rcxView: duplicate id ${def.id}`);
-  RCX_VIEWS.push({ kinds: [], roles: { required: [], optional: [] }, scope: "equip", minEquips: 1, hours: 168, tab: "rcx", ...def });
+  RCX_VIEWS.push({ kinds: [], roles: { required: [], optional: [] }, scope: "equip", minEquips: 1, hours: 168, tab: "analytics", ...def });
 }
 
 const equipLabel = (e) => (e.attrs || {}).dis || e.name;

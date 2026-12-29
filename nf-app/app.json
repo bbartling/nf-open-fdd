@@ -132,6 +132,7 @@
     "/static/chart-page.js": "static/chart-page.js",
     "/static/chart.html": "static/chart.html",
     "/static/charts.js": "static/charts.js",
+    "/static/dashboard-ia.js": "static/dashboard-ia.js",
     "/static/echarts-global.js": "static/echarts-global.js",
     "/static/energy.js": "static/energy.js",
     "/static/engine-build.json": "static/engine-build.json",

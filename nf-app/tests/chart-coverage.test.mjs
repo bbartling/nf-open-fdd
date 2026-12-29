@@ -26,15 +26,16 @@ test("chart coverage: audit script regenerates docs/chart-coverage.md", () => {
   assert.ok(text.includes("## SQL runnable on history but not shown in the dashboard"));
 });
 
-test("chart coverage: fdd-site-metrics view is registered", () => {
+test("chart coverage: fdd-site-metrics is registered but hidden after dashboard IA", () => {
   const ctx = vm.createContext({
     console, FAULT_LANE: { lineStyle: {}, areaStyle: {} }, fetchSeries: async () => new Map(),
     pickWindow: () => 300, ofddChart: () => ({}), ofddRender: () => {}, document: {}, window: {},
   });
   ctx.globalThis = ctx;
-  for (const f of ["model.js", "fdd.js", "rcx.js", "fdd-plots.js", "motor-roles.js", "rcx-overview.js", "rcx-presets.js", "energy.js"]) {
+  for (const f of ["model.js", "fdd.js", "rcx.js", "fdd-plots.js", "motor-roles.js", "rcx-overview.js", "rcx-presets.js", "energy.js", "dashboard-ia.js"]) {
     vm.runInContext(fs.readFileSync(path.join(STATIC, f), "utf8"), ctx, { filename: f });
   }
-  const ids = new Set(vm.runInContext("RCX_VIEWS.map(v=>v.id)", ctx));
-  assert.ok(ids.has("fdd-site-metrics"));
+  const view = vm.runInContext("RCX_VIEWS.find(v=>v.id==='fdd-site-metrics')", ctx);
+  assert.ok(view);
+  assert.equal(view.tabHidden, true);
 });

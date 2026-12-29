@@ -85,9 +85,28 @@ function wireViewTabs() {
   const fail = (e) => setLive(false, e.message);
   const on = (id, event, fn) => { const el = $(id); if (el) el[event] = fn; };
   on("fddMore", "ontoggle", () => { if (/** @type {HTMLDetailsElement} */ (/** @type {unknown} */ ($("fddMore"))).open) requestAnimationFrame(ofddResizeAll); });
-  on("fddHeatAll", "onchange", (e) => { fddUi.heatAll = e.target.checked; renderScopedFddResults().catch(fail); });
-  on("rcxAhuOn", "onclick", (e) => { rcxUi.ahuOn = e.currentTarget.getAttribute("aria-pressed") !== "true"; renderRcx().catch(fail); });
-  on("rcxMore", "onclick", () => { if (typeof showTab === "function") showTab("analytics"); });
+  on("fddHeatAll", "onchange", (e) => {
+    const on = /** @type {HTMLInputElement} */ (e.target).checked;
+    fddUi.heatAll = on;
+    const cfg = $("configHeatAll");
+    if (cfg) cfg.checked = on;
+    renderScopedFddResults().catch(fail);
+  });
+  const heatCfg = $("configHeatAll");
+  if (heatCfg) {
+    fddUi.heatAll = heatCfg.checked;
+    heatCfg.onchange = (e) => {
+      const on = /** @type {HTMLInputElement} */ (e.target).checked;
+      fddUi.heatAll = on;
+      if ($("fddHeatAll")) $("fddHeatAll").checked = on;
+      renderScopedFddResults().catch(fail);
+    };
+  }
+  on("rcxAhuOn", "onclick", (e) => {
+    rcxUi.ahuOn = e.currentTarget.getAttribute("aria-pressed") !== "true";
+    if (activeTab === "analytics") renderViewTab("analytics").catch(fail);
+    else if (activeTab === "fdd") renderFddFleetPanels().catch(fail);
+  });
 }
 
 async function renderFdd() {
@@ -292,7 +311,8 @@ async function renderFddResults(equips, sweepRoles = {}) {
   rangeStatus.textContent = "";
   el.removeAttribute("aria-busy");
   const results = fddResults(equips.map(idOf));
-  $("fddResultsPanel").hidden = !results.length;
+  const heatPanel = $("fddHeatPanel");
+  if (heatPanel) heatPanel.hidden = !results.length;
   if (!results.length) return;
   const siteTz = siteTimeZone();
   const state = getChartRangeState("faults");
@@ -462,11 +482,11 @@ async function renderFddResults(equips, sweepRoles = {}) {
 // card that drew nothing is removed, so a site without a chiller / hot-water plant / DX / zones simply has no such panel.
 // The FDD charts follow the FDD tab's one selected equipment. Each card renders on its own so one failing view never
 // blanks the page.
-const viewTabRuns = { rcx: 0, fdd: 0, analytics: 0 };
+const viewTabRuns = { fdd: 0, fddFleet: 0, analytics: 0 };
 // Overview (#1643): the fleet dashboard draws a card only when it comes near the viewport, a few at a time, so opening
 // Overview no longer requests history for every panel on the site at once. Holds the running queue's stop().
 /** @type {Record<string, (() => void) | null>} */
-const viewTabObservers = { rcx: null, fdd: null, analytics: null };
+const viewTabObservers = { fdd: null, fddFleet: null, analytics: null };
 const LAZY_CARD_MARGIN = "600px 0px", LAZY_CARD_CONCURRENCY = 2;
 const ENERGY_PANEL_STORAGE = "ofdd-energy-panels";
 const ENERGY_PANEL_GROUPS = new Set(["Energy", "Metering"]);
@@ -511,9 +531,9 @@ function wireEnergyPanelToggles(tab, body) {
   }
 }
 const VIEW_TABS = {
-  rcx: { ui: () => rcxUi, body: "rcxBody", range: "rcxRangeControl", status: "rcxRangeStatus", key: "rcx", mode: "rcxMode", kpis: "rcxKpis" },
   analytics: { ui: () => rcxUi, body: "anBody", range: "anRangeControl", status: "anRangeStatus", key: "analytics", mode: "anMode", kpis: "anKpis" },
   fdd: { ui: () => fddUi, body: "fddBody", range: "fddChartsRangeControl", status: "fddChartsRangeStatus", key: "fddCharts", mode: "fddMode", kpis: null },
+  fddFleet: { ui: () => rcxUi, body: "fddFleetBody", range: "fddChartsRangeControl", status: "fddChartsRangeStatus", key: "fddCharts", mode: null, kpis: null },
 };
 
 /**
@@ -545,11 +565,10 @@ async function renderViewTab(tab) {
   const catalog = await loadCatalog();
   wireViewTabs();
   const siteEquips = model.equips.filter((e) => (e.attrs || {}).siteRef === scope.site);
-  const fleet = tab === "rcx" || tab === "analytics";            // every device, never one picked
-  // Weather checks still bind their outdoor-air pair from the site's model, but must never draw equipment plots.
+  const fleet = tab === "analytics" || tab === "fddFleet";
   const weatherOnly = !fleet && scope.equip === WEATHER_SCOPE;
   const equips = fleet || weatherOnly ? siteEquips : fddEquipsInScope(), single = !fleet && !!tabEquip();
-  const ahuOn = fleet ? renderAhuControl(siteEquips, catalog) : false;
+  const ahuOn = fleet || tab === "fdd" ? renderAhuControl(siteEquips, catalog) : false;
   const rangeState = getChartRangeState(T.key), siteTz = siteTimeZone();
   const rangeEl = $(T.range);
   if (!rangeEl) {
@@ -572,29 +591,25 @@ async function renderViewTab(tab) {
   if (run !== viewTabRuns[tab]) return;
   const hours = Math.max(1, (range.resolvedBounds.toMs - range.resolvedBounds.fromMs) / 3600e3);
   $(T.status).textContent = "Loading history…";
-  const place = tab === "analytics" ? "more" : tab === "rcx" ? "overview" : null;
-  const plan = rcxPlan(equips, model, catalog, { tab: place ? "rcx" : tab, single, ...(place ? { place } : {}) });
+  const dashTab = tab === "fddFleet" ? "fdd" : tab;
+  const plan = rcxPlan(equips, model, catalog, { tab: dashTab, single: tab === "fddFleet" ? false : single });
   const { missing } = plan;
   const ready = weatherOnly ? plan.ready.filter(({ view }) => view.id === "bas-vs-web-oat" || view.id === "bas-vs-web-oat-hist") : plan.ready;
-  const cards = ready.flatMap(({ view, equips: eqs }) => (view.scope === "site" ? [{ view, eqs }] : eqs.map((eq) => ({ view, eqs: [eq] }))));
+  let cards = ready.flatMap(({ view, equips: eqs }) => (view.scope === "site" ? [{ view, eqs }] : eqs.map((eq) => ({ view, eqs: [eq] }))));
   const groupOf = (c) => (c.view.groupOf ? c.view.groupOf(c.eqs) : c.view.group);
   void missing;                                                  // unbound views are hidden, never listed
-  if (tab === "rcx" && $("overviewRcx")) $("overviewRcx").hidden = !cards.length;
   if ($(T.mode)) {
     const who = single ? (fddEquipOptions(model, scope.site).find((o) => o.id === tabEquip()) || { label: tabEquip() }).label : "";
     $(T.mode).textContent = tab === "fdd"
       ? (single ? `Equipment: ${who}.` : scope.equip === WEATHER_SCOPE ? "Weather: the site's outdoor-air checks." : "Pick an equipment.")
       : `${cards.length} panel${cards.length === 1 ? "" : "s"} from the ${siteEquips.length} modeled device${siteEquips.length === 1 ? "" : "s"} of this site.`;
   }
-  const sections = [];
-  if (fleet && cards.some((c) => c.view.headline)) sections.push({ title: "Headline", cls: " rcx-headline", cards: cards.filter((c) => c.view.headline) });
-  const rest = cards.filter((c) => !fleet || !c.view.headline);
-  for (const g of [...new Set(rest.map(groupOf))]) sections.push({ title: g, cls: "", cards: rest.filter((c) => groupOf(c) === g) });
-  const oneCol = tab === "fdd" || tab === "analytics" || (tab === "rcx" && fleet);
-  $(T.body).innerHTML = sections.map((sec) => `<section class="panel${sec.cls}"><h2>${esc(sec.title)}</h2><div class="rcx-grid${oneCol ? " one-col" : ""}">${
-    sec.cards.map((c) => `<div class="rcx-card${c.view.wide ? " rcx-wide" : ""}${c.view.id === "zone_comfort_rank" ? " rcx-comfort-rank" : ""}" data-view="${esc(c.view.id)}">
-      <h3>${esc(c.view.title)}${c.view.scope === "equip" ? ` <span class="sub">· ${esc(c.eqs[0].name)}</span>` : ""}</h3>
-      <div class="chart" id="${tab}-${cards.indexOf(c)}"></div><div class="sub note" id="${tab}-note-${cards.indexOf(c)}"></div></div>`).join("")}</div></section>`).join("")
+  if (tab === "fddFleet") cards = cards.filter((c) => c.view.fleet);
+  else if (tab === "fdd") cards = cards.filter((c) => !c.view.fleet);
+  const cardDom = (c, i) => `<section class="panel rcx-view-panel"><h2>${esc(c.view.title)}${c.view.scope === "equip" ? ` <span class="sub hint">· ${esc(c.eqs[0].name)}</span>` : ""}</h2>
+    <div class="rcx-card${c.view.wide ? " rcx-wide" : ""}${c.view.id === "zone_comfort_rank" ? " rcx-comfort-rank" : ""}" data-view="${esc(c.view.id)}">
+      <div class="chart" id="${tab}-${i}"></div><p class="sub note" id="${tab}-note-${i}" role="status"></p></div></section>`;
+  $(T.body).innerHTML = cards.map((c, i) => cardDom(c, i)).join("")
     || (fleet ? "" : `<section class="panel"><p class="sub">No FDD chart has its inputs on the equipment in scope yet.</p></section>`);
   const kpis = [], maskCache = new Map();
   if (T.kpis && $(T.kpis)) $(T.kpis).innerHTML = "";
@@ -604,7 +619,7 @@ async function renderViewTab(tab) {
     const el = $(`${tab}-${i}`);
     if (!el) return;
     try {
-      const ctx = rcxContext(c.view, c.eqs, hours, model, catalog, range, siteTz, { ahuOn, kpis, maskCache, dropTitle: tab === "rcx" });
+      const ctx = rcxContext(c.view, c.eqs, hours, model, catalog, range, siteTz, { ahuOn, kpis, maskCache, dropTitle: false });
       const note = await c.view.render(el, ctx);
       if (run !== viewTabRuns[tab]) return;
       el.classList.add("rendered");
@@ -633,10 +648,7 @@ async function renderViewTab(tab) {
     if (run !== viewTabRuns[tab]) return;
     $(T.status).textContent = "";
     const body = $(T.body);
-    if (tab === "rcx" && $("overviewRcx") && body && typeof body.querySelectorAll === "function") {
-      $("overviewRcx").hidden = ![...body.querySelectorAll(".rcx-card")].some((x) => !/** @type {HTMLElement} */ (x).hidden);
-    }
-    if (body) wireEnergyPanelToggles(tab, body);
+    if (body) wireEnergyPanelToggles(tab === "analytics" ? "analytics" : tab, body);
   };
   if (viewTabObservers[tab]) { viewTabObservers[tab](); viewTabObservers[tab] = null; }
   if (run !== viewTabRuns[tab]) return;
@@ -654,7 +666,7 @@ async function renderViewTab(tab) {
     $(T.status).textContent = "";                               // each card shows its own loading placeholder
     viewTabObservers[tab] = lazyDrawCards({
       els: cards.map((_, i) => $(`${tab}-${i}`)), draw: drawCard, onDone: finish,
-      isLive: () => run === viewTabRuns[tab] && activeTab === (tab === "rcx" ? "overview" : tab),
+      isLive: () => run === viewTabRuns[tab] && activeTab === (tab === "fddFleet" ? "fdd" : tab),
       concurrency: LAZY_CARD_CONCURRENCY, rootMargin: LAZY_CARD_MARGIN,
     });
     return;
@@ -666,7 +678,7 @@ async function renderViewTab(tab) {
   finish();
 }
 
-function renderRcx() { return renderViewTab("rcx"); }
+function renderFddFleetPanels() { return renderViewTab("fddFleet"); }
 
 /** One history read for the cards on this surface: fine grid for run hours and cooling bins, display grid for the rest. */
 async function prefetchViewHistory(cards, range, siteTz) {
@@ -702,12 +714,16 @@ function setUnits(sys) {
 }
 
 // ---- registering the app's own tabs with the shell ---------------------------------------
-ofddTabs.fdd = () => renderFdd();
-ofddTabs.overview = async () => {
-  if (globalThis.ofddOccupancyEditor) await globalThis.ofddOccupancyEditor.render({ site: scope.site,
-    timezone: resolveSiteTimeZone(model.sites.find((s) => idOf(s) === scope.site)).zone, onChange: () => renderRcx() });
-  return renderRcx();
-};   // plant, run hours and zone temperatures. Scatter and the other RCx plots are the Analytics tab.
+ofddTabs.fdd = () => { renderFddFleetPanels().catch(() => {}); return renderFdd(); };
+ofddTabs.config = async () => {
+  const siteRec = model.sites.find((s) => idOf(s) === scope.site);
+  renderAhuControl(model.equips.filter((e) => (e.attrs || {}).siteRef === scope.site), await loadCatalog());
+  if (globalThis.ofddOccupancyEditor) {
+    await globalThis.ofddOccupancyEditor.render({ site: scope.site,
+      timezone: resolveSiteTimeZone(siteRec).zone,
+      onChange: () => { if (activeTab === "analytics") renderViewTab("analytics"); if (activeTab === "fdd") renderFddFleetPanels(); } });
+  }
+};
 ofddTabs.analytics = () => renderViewTab("analytics");
 const timescaleHistoryState = { disabled: false, reason: "" };
 // The history hook takes at most 200 uuids per run (hooks/lib/timescale.js MAX_UUIDS); a chart or export with more
