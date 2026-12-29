@@ -91,7 +91,7 @@ test("Overview: the weekly runtime chart shows with an AHU / fan and is hidden w
     const model = { sites: keep.filter((r) => r.pointType === "SITE"), equips: keep.filter((r) => r.pointType === "EQUIPMENT"), devices: [], points: pts.map(vm.runInContext("toPoint", ctx)) };
     return new Set(Array.from(vm.runInContext("rcxPlan", ctx)(model.equips, model, catalog, { tab: "rcx", single: false }).ready, (x) => x.view.id));
   };
-  assert.ok(plan(() => true).has("motor-weekly"));
+  assert.ok(plan(() => true).has("ahu-runtime-daily"));
   const noAhu = plan((r) => !(r.pointType === "EQUIPMENT" && /^AHU/.test(r.attrs.id)));
   assert.ok(![...noAhu].some((id) => /^weekly-fan/.test(id)), "legacy per-AHU weekly charts stay off the Overview");
 });

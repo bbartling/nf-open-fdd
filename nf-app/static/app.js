@@ -468,6 +468,48 @@ const viewTabRuns = { rcx: 0, fdd: 0, analytics: 0 };
 /** @type {Record<string, (() => void) | null>} */
 const viewTabObservers = { rcx: null, fdd: null, analytics: null };
 const LAZY_CARD_MARGIN = "600px 0px", LAZY_CARD_CONCURRENCY = 2;
+const ENERGY_PANEL_STORAGE = "ofdd-energy-panels";
+const ENERGY_PANEL_GROUPS = new Set(["Energy", "Metering"]);
+
+/** Remember which Energy / Metering analytics cards to show (localStorage). */
+function wireEnergyPanelToggles(tab, body) {
+  if (tab !== "analytics" || !body || typeof localStorage === "undefined") return;
+  const cards = [...body.querySelectorAll(".rcx-card[data-view]")].filter((c) => {
+    const id = c.getAttribute("data-view");
+    const v = typeof RCX_VIEWS !== "undefined" && RCX_VIEWS.find((x) => x.id === id);
+    return v && ENERGY_PANEL_GROUPS.has(v.group);
+  });
+  if (!cards.length) return;
+  let prefs = {};
+  try { prefs = JSON.parse(localStorage.getItem(ENERGY_PANEL_STORAGE) || "{}"); } catch (e) { prefs = {}; }
+  let bar = body.querySelector(".energy-panel-toggles");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.className = "energy-panel-toggles sub";
+    bar.append("Show: ");
+    body.insertBefore(bar, body.firstChild);
+  } else bar.replaceChildren(document.createTextNode("Show: "));
+  const save = () => { try { localStorage.setItem(ENERGY_PANEL_STORAGE, JSON.stringify(prefs)); } catch (e) { /* quota */ } };
+  for (const card of cards) {
+    const id = card.getAttribute("data-view");
+    const title = card.querySelector("h3")?.textContent?.replace(/\s*·.*/, "") || id;
+    const lbl = document.createElement("label");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = prefs[id] !== false;
+    card.hidden = !cb.checked;
+    cb.addEventListener("change", () => {
+      prefs[id] = cb.checked;
+      card.hidden = !cb.checked;
+      save();
+      const sec = card.closest("section.panel");
+      if (sec && ![...sec.querySelectorAll(".rcx-card")].some((x) => !x.hidden)) sec.hidden = true;
+      else if (sec) sec.hidden = false;
+    });
+    lbl.append(cb, document.createTextNode(` ${title}`));
+    bar.append(lbl);
+  }
+}
 const VIEW_TABS = {
   rcx: { ui: () => rcxUi, body: "rcxBody", range: "rcxRangeControl", status: "rcxRangeStatus", key: "rcx", mode: "rcxMode", kpis: "rcxKpis" },
   analytics: { ui: () => rcxUi, body: "anBody", range: "anRangeControl", status: "anRangeStatus", key: "analytics", mode: "anMode", kpis: "anKpis" },
@@ -548,8 +590,9 @@ async function renderViewTab(tab) {
   if (fleet && cards.some((c) => c.view.headline)) sections.push({ title: "Headline", cls: " rcx-headline", cards: cards.filter((c) => c.view.headline) });
   const rest = cards.filter((c) => !fleet || !c.view.headline);
   for (const g of [...new Set(rest.map(groupOf))]) sections.push({ title: g, cls: "", cards: rest.filter((c) => groupOf(c) === g) });
-  $(T.body).innerHTML = sections.map((sec) => `<section class="panel${sec.cls}"><h2>${esc(sec.title)}</h2><div class="rcx-grid${tab === "fdd" ? " one-col" : ""}">${
-    sec.cards.map((c) => `<div class="rcx-card${c.view.wide ? " rcx-wide" : ""}" data-view="${esc(c.view.id)}">
+  const oneCol = tab === "fdd" || tab === "analytics" || (tab === "rcx" && fleet);
+  $(T.body).innerHTML = sections.map((sec) => `<section class="panel${sec.cls}"><h2>${esc(sec.title)}</h2><div class="rcx-grid${oneCol ? " one-col" : ""}">${
+    sec.cards.map((c) => `<div class="rcx-card${c.view.wide ? " rcx-wide" : ""}${c.view.id === "zone_comfort_rank" ? " rcx-comfort-rank" : ""}" data-view="${esc(c.view.id)}">
       <h3>${esc(c.view.title)}${c.view.scope === "equip" ? ` <span class="sub">· ${esc(c.eqs[0].name)}</span>` : ""}</h3>
       <div class="chart" id="${tab}-${cards.indexOf(c)}"></div><div class="sub note" id="${tab}-note-${cards.indexOf(c)}"></div></div>`).join("")}</div></section>`).join("")
     || (fleet ? "" : `<section class="panel"><p class="sub">No FDD chart has its inputs on the equipment in scope yet.</p></section>`);
@@ -566,7 +609,7 @@ async function renderViewTab(tab) {
       if (run !== viewTabRuns[tab]) return;
       el.classList.add("rendered");
       if (note) $(`${tab}-note-${i}`).textContent = note;
-      if (T.kpis && $(T.kpis) && kpis.length) $(T.kpis).innerHTML = rcxKpiHtml(kpis);
+      if (T.kpis && $(T.kpis) && kpis.length) { $(T.kpis).innerHTML = rcxKpiHtml(kpis); wireRcxKpis($(T.kpis)); }
       // Fault lanes (rcxWithFaultLane) add grids under the signals: give each lane its own room instead of squeezing the
       // signal plot, unless the view already sized its chart for them (fdd-plots.js marks those with data-sized).
       const inst = window.echarts && echarts.getInstanceByDom(el);
@@ -593,6 +636,7 @@ async function renderViewTab(tab) {
     if (tab === "rcx" && $("overviewRcx") && body && typeof body.querySelectorAll === "function") {
       $("overviewRcx").hidden = ![...body.querySelectorAll(".rcx-card")].some((x) => !/** @type {HTMLElement} */ (x).hidden);
     }
+    if (body) wireEnergyPanelToggles(tab, body);
   };
   if (viewTabObservers[tab]) { viewTabObservers[tab](); viewTabObservers[tab] = null; }
   if (run !== viewTabRuns[tab]) return;
@@ -736,11 +780,6 @@ async function queryTimescaleHistoryBatch({ cleanIds, fromMs, toMs, bucket, olde
     to: new Date(toMs).toISOString(),
     ...(bucket ? { bucket: String(bucket) } : {}),
   };
-  if (viewerReadOnly) {     // the history hook needs a login; NF's own history still draws the charts
-    timescaleHistoryState.disabled = true;
-    timescaleHistoryState.reason = "stored history needs a login";
-    return { ok: false, error: timescaleHistoryState.reason, status: 403 };
-  }
   let pid;
   try {
     const started = await api(`/api/v1/apps/${APP_ID}/hooks/history`, body);

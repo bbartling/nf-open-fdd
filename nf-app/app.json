@@ -32,6 +32,8 @@
   "files": {
     "/hooks/analytics.js": "hooks/analytics.js",
     "/hooks/fdd.js": "hooks/fdd.js",
+    "/hooks/fdd-backfill.js": "hooks/fdd-backfill.js",
+    "/hooks/lib/fdd-backfill.js": "hooks/lib/fdd-backfill.js",
     "/hooks/history.js": "hooks/history.js",
     "/hooks/lib/duckdb-parquet.js": "hooks/lib/duckdb-parquet.js",
     "/hooks/lib/fdd-bacnet.js": "hooks/lib/fdd-bacnet.js",
@@ -268,6 +270,16 @@
       },
       "mode": "MODE_ON_REQUEST",
       "invokeTimeout": "60s"
+    },
+    {
+      "id": "fdd-backfill",
+      "name": "fdd-backfill",
+      "entryPoint": "/hooks/fdd-backfill.js",
+      "points": {
+        "noPoints": true
+      },
+      "mode": "MODE_ON_REQUEST",
+      "invokeTimeout": "600s"
     }
   ]
 }
