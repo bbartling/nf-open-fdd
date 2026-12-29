@@ -51,6 +51,8 @@ tr.clickable:hover td { background: var(--panel2); }
 .rcx-headline .rcx-grid { grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); }
 .rcx-headline .rcx-grid.one-col { grid-template-columns: 1fr; }
 .rcx-grid.one-col { grid-template-columns: 1fr; }
+.rcx-view-panel .rcx-card .chart { height: 360px; }
+.rcx-view-panel .rcx-card.rcx-wide .chart { height: 420px; }
 .rcx-comfort-rank { max-width: 920px; margin: 0 auto; width: 100%; }
 .kpi-clickable { cursor: pointer; }
 .kpi-clickable:hover { border-color: var(--accent); }

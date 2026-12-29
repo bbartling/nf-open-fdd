@@ -680,15 +680,50 @@
       // HTML legend beside the plot (the motor-weekly pattern): hover / click highlights a zone, the search box narrows the drawn zones
       const mount = globalThis.rcxOverviewMath && globalThis.rcxOverviewMath.mountMotorLegend;
       if (mount && typeof document !== "undefined") mount(el, chart, option.zoneLegend, document, { mode: "highlight" });
+      return `${zones.length} zones · band = ${ZONE_P_LO * 100}th–${ZONE_P_HI * 100}th percentile across zones per time step · rogue = beyond the band by >= ${round(ctx.dispDelta(ZONE_ROGUE_MIN_EXCESS_C, TEMP).value, 1)} ${ctx.dispDelta(0, TEMP).unit} on the same side for >= ${ZONE_ROGUE_MIN_SHARE * 100} % of samples (worst ${ZONE_ROGUE_TOP} per side): `
+        + `${rogue.above.length ? `above: ${rogue.above.map((r) => r.label).join(", ")}` : "none above"}; ${rogue.below.length ? `below: ${rogue.below.map((r) => r.label).join(", ")}` : "none below"}${filt.note()}`;
+    },
+  });
+
+  /** Rogue zone names for Fault Detection (clickable list); the percentile band chart stays on Analytics. */
+  rcxView({
+    id: "fdd-rogue-zones", group: "Fault detection", title: "Rogue zones", tab: "fdd", fleet: true,
+    kinds: [], scope: "site", minEquips: 1, hours: 168, wide: true,
+    roles: { required: ["zone_air_temperature"], optional: [] },
+    render: async (el, ctx) => {
+      const want = ctx.equips.map((eq) => ({ eq, y: ctx.first(eq, "zone_air_temperature") }));
+      const { data, step, windowSec } = await load(ctx, want.map((w) => w.y));
+      const filt = ahuFilter(ctx, windowSec);
+      const zones = [];
+      for (const w of want) zones.push({ id: w.eq.id, label: labelOf(w.eq), w, arr: await filt.keep(w.eq, data.get(w.y.uuid) || []) });
+      const t = [...new Set(zones.flatMap((z) => z.arr.map(([x]) => Math.floor(x / step) * step)))].sort((a, b) => a - b);
+      if (zones.length < ZONE_BAND_MIN_ZONES || !t.length) {
+        el.innerHTML = `<p class="sub">Need at least ${ZONE_BAND_MIN_ZONES} zones with history for rogue detection.</p>`;
+        return filt.note();
+      }
+      if (!ctx.sqlAnalytics || !ctx.sqlAnalytics.zoneBand) throw new Error("SQL analytics engine unavailable (ctx.sqlAnalytics.zoneBand)");
+      const cols = {};
+      zones.forEach((z, i) => {
+        const idx = new Map(t.map((x, j) => [x, j]));
+        const v = t.map(() => null);
+        for (const [x, val] of z.arr) v[idx.get(Math.floor(x / step) * step)] = val;
+        cols[`z${i}`] = v;
+      });
+      const byT = new Map((await ctx.sqlAnalytics.zoneBand({ t, cols }, { bucketSeconds: step / 1e3, minZones: ZONE_BAND_MIN_ZONES })).map((r) => [r.t, r]));
+      const pick = (k) => t.map((x) => { const r = byT.get(x); return r && r[k] != null ? r[k] : null; });
+      const rogue = pickRogueZones(zones, { lo: pick("p10"), hi: pick("p90") });
       const rogueNames = [...rogue.above.map((r) => `${r.label} (warm)`), ...rogue.below.map((r) => `${r.label} (cool)`)];
-      ctx.kpi({
+      const kpiHost = document.createElement("div");
+      kpiHost.className = "kpis";
+      el.replaceChildren(kpiHost);
+      kpiHost.innerHTML = rcxKpiHtml([{
         id: "rogue-zones", label: "Rogue zones", clickable: !!rogueNames.length,
         value: String(rogue.above.length + rogue.below.length),
         sub: `${rogue.above.length} above p90 · ${rogue.below.length} below p10${ctx.ahuOn ? " · while AHU on" : ""}${rogueNames.length ? " · click for names" : ""}`,
         detail: rogueNames.join(", "), order: 30, tone: rogue.above.length + rogue.below.length ? "warn" : "ok",
-      });
-      return `${zones.length} zones · band = ${ZONE_P_LO * 100}th–${ZONE_P_HI * 100}th percentile across zones per time step · rogue = beyond the band by >= ${round(ctx.dispDelta(ZONE_ROGUE_MIN_EXCESS_C, TEMP).value, 1)} ${ctx.dispDelta(0, TEMP).unit} on the same side for >= ${ZONE_ROGUE_MIN_SHARE * 100} % of samples (worst ${ZONE_ROGUE_TOP} per side): `
-        + `${rogue.above.length ? `above: ${rogue.above.map((r) => r.label).join(", ")}` : "none above"}; ${rogue.below.length ? `below: ${rogue.below.map((r) => r.label).join(", ")}` : "none below"}${filt.note()}`;
+      }]);
+      wireRcxKpis(kpiHost);
+      return `${rogue.above.length ? `above: ${rogue.above.map((r) => r.label).join(", ")}` : "none above"}; ${rogue.below.length ? `below: ${rogue.below.map((r) => r.label).join(", ")}` : "none below"}${filt.note()}`;
     },
   });
 

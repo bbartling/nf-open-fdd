@@ -18,10 +18,10 @@ const ctx = vm.createContext({
   window: {},
 });
 ctx.globalThis = ctx;
-for (const f of ["model.js", "fdd.js", "rcx.js", "fdd-plots.js", "motor-roles.js", "rcx-overview.js", "rcx-presets.js", "energy.js"]) {
+for (const f of ["model.js", "fdd.js", "rcx.js", "fdd-plots.js", "motor-roles.js", "rcx-overview.js", "rcx-presets.js", "energy.js", "dashboard-ia.js"]) {
   vm.runInContext(fs.readFileSync(path.join(STATIC, f), "utf8"), ctx, { filename: f });
 }
-const tabName = (t) => ({ rcx: "Overview", fdd: "Fault Detection", analytics: "Analytics" }[t] || "Overview");
+const tabName = (t) => ({ rcx: "Analytics", fdd: "Fault Detection", analytics: "Analytics" }[t] || "Hidden");
 const views = vm.runInContext("RCX_VIEWS", ctx).map((v) => ({
   id: v.id,
   tab: tabName(v.tab || "rcx"),

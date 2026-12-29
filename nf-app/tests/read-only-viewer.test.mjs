@@ -68,12 +68,13 @@ test("version.js hands the schema hook's settings to the page, and null when the
 test("a tab opened before the model is loaded draws nothing and does not fail", () => {
   const p = page([...SHELL, "app-core.js"]);
   assert.equal(p.get("model"), null);
-  for (const tab of ["overview", "charts", "fdd", "model"]) assert.doesNotThrow(() => p.get("renderTab")(tab));
+  for (const tab of ["fdd", "analytics", "charts", "config", "model"]) assert.doesNotThrow(() => p.get("renderTab")(tab));
 });
 
-test("Run, Tune stay behind login; read-only viewers may call the read-only history hook", () => {
+test("Run, Tune and Config stay behind login; read-only viewers may call the read-only history hook", () => {
   const html = text("index.html"), app = text("app.js");
   for (const id of ["fddRunNow", "fddTuneOpen"]) assert.match(html, new RegExp(`class="btn needs-login" id="${id}"`));
+  assert.match(html, /data-tab="config"[^>]*needs-login/);
   assert.match(text("base.css"), /\.read-only-view \.needs-login \{ display: none; \}/);
   assert.match(app, /async function runFddNow\(\) \{\n {2}if \(viewerReadOnly\) return;/);
   assert.match(app, /if \(!viewerReadOnly\) ofddTuning\.renderInline\(/);

@@ -27,7 +27,7 @@ parity = json.loads((ROOT / "nf-app" / "rcx-parity.json").read_text())
 for view, ids in parity.get("fault_lanes", {}).items():
     if view.startswith("_"):
         continue
-    tab = "Fault Detection" if view.startswith("bas-vs-web") else "Overview"
+    tab = "Fault Detection" if view.startswith("bas-vs-web") else "Analytics"
     for rid in ids:
         DEDICATED[rid].append(f"{tab} · `{view}` fault lane")
 
@@ -45,7 +45,7 @@ for p in presets_doc.get("presets", []):
     if pid not in view_ids:
         continue
     for rid in p.get("fault_rules") or []:
-        DEDICATED[rid].append(f"Overview/Analytics · `{pid}` fault lane")
+        DEDICATED[rid].append(f"Analytics · `{pid}` fault lane")
 
 # timeseriesPreset rules= in rcx-presets.js
 js = (STATIC / "rcx-presets.js").read_text()
@@ -54,10 +54,10 @@ for m in re.finditer(
 ):
     vid, rlist = m.group(1), m.group(2)
     for rid in re.findall(r'"([^"]+)"', rlist):
-        DEDICATED[rid].append(f"Overview/Analytics · `{vid}` fault lane")
+        DEDICATED[rid].append(f"Analytics · `{vid}` fault lane")
 
 for rid in ["SV-RANGE", "SV-RATE", "SV-SPIKE", "SV-STALE", "SV-FLATLINE"]:
-    DEDICATED[rid].append("Fault Detection · `fdd-sensor-fault`")
+    DEDICATED[rid].append("Analytics · `fdd-sensor-fault`")
 
 UTIL_MAP = {
     "UTIL-INTERVAL": "Analytics · `energy-interval-demand`",
@@ -68,10 +68,10 @@ for rid, loc in UTIL_MAP.items():
 
 SITE_METRICS = {"ZONE-COMFORT-PCT", "AVG-ZONE-TEMP", "FAN-RUNTIME-HOURS", "FAULT-ELAPSED-HOURS"}
 for rid in SITE_METRICS:
-    DEDICATED[rid].append("Overview · `fdd-site-metrics`")
+    DEDICATED[rid].append("(removed) `fdd-site-metrics` chart dropped; metrics stay on FDD result points")
 
-DEDICATED["SCHED-MOTOR-OFFHRS"].append("Overview · weekly motor views fault lane")
-DEDICATED["PID-HUNT-1"].append("Overview · `duct_static_ts` / damper timeseries fault lane")
+DEDICATED["SCHED-MOTOR-OFFHRS"].append("Analytics hidden views · weekly motor fault lane (tabHidden)")
+DEDICATED["PID-HUNT-1"].append("Analytics hidden views · duct_static_ts fault lane (tabHidden)")
 
 # Role overlap: rule required_roles -> views that require/superset those roles
 view_roles = {v["id"]: (v["tab"], set(v["roles"])) for v in _view_doc["views"]}
