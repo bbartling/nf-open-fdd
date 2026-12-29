@@ -42,6 +42,14 @@ function backfillThrough(prevThrough, samples) {
   const last = samples.length ? samples[samples.length - 1].ms : NaN;
   return Math.max(Number.isFinite(prevThrough) ? prevThrough : -Infinity, Number.isFinite(last) ? last : -Infinity);
 }
+/** Metadata records: keep fddTimelineThrough off until AddData succeeds (normal runs). Backfill may set max watermark. */
+function timelineMetaThrough(bf, prevThrough, samples) {
+  return bf && bf.timelinesOnly ? backfillThrough(prevThrough, samples) : prevThrough;
+}
+function timelineAdvanceThrough(bf, prevThrough, samples) {
+  if (bf && bf.timelinesOnly) return backfillThrough(prevThrough, samples);
+  return samples.length ? samples[samples.length - 1].ms : prevThrough;
+}
 function timelineSkipped(bf, tuuid) {
   return !!(bf && bf.coveredUuids && bf.coveredUuids.has(tuuid));
 }
@@ -544,12 +552,11 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
                   let samples = timelineSamples(timelineBySeries.get(sensor.series_id) || [], { equipId, seriesId: sensor.series_id,
                     after: backfillAfter(bf, prevThrough, pack.poll_seconds), stepSec: pack.poll_seconds });
                   samples = clipBackfillSamples(samples, bf);
-                  const throughAttr = backfillThrough(prevThrough, samples);
                   const [auto, model2] = timelineRecords({ equipRec, siteId, rule: r.rule, shared, windowHours, key, runIso,
-                    through: throughAttr, sensor });
+                    through: timelineMetaThrough(bf, prevThrough, samples), sensor });
                   const t = { records: [auto, model2], series: null };
                   if (samples.length) {
-                    const through = throughAttr;
+                    const through = timelineAdvanceThrough(bf, prevThrough, samples);
                     t.series = { uuid: tuuid, values: samples.map((x) => ({ ts: new Date(x.ms).toISOString(), real: x.value })),
                       record: { ...model2, attrs: { ...model2.attrs, fddTimelineThrough: new Date(through).toISOString() } } };
                   }
@@ -563,12 +570,11 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
                 let equipSamples = timelineSamples(sensorTimelineRows, { equipId,
                   after: backfillAfter(bf, equipThrough, pack.poll_seconds), stepSec: pack.poll_seconds });
                 equipSamples = clipBackfillSamples(equipSamples, bf);
-                const equipThroughAttr = backfillThrough(equipThrough, equipSamples);
                 const [equipAuto, equipModel] = timelineRecords({ equipRec, siteId, rule: r.rule, shared, windowHours, key,
-                  runIso, through: equipThroughAttr });
+                  runIso, through: timelineMetaThrough(bf, equipThrough, equipSamples) });
                 const equipT = { records: [equipAuto, equipModel], series: null };
                 if (equipSamples.length) {
-                  const through = equipThroughAttr;
+                  const through = timelineAdvanceThrough(bf, equipThrough, equipSamples);
                   equipT.series = { uuid: equipTimelineUuid, values: equipSamples.map((x) => ({ ts: new Date(x.ms).toISOString(), real: x.value })),
                     record: { ...equipModel, attrs: { ...equipModel.attrs, fddTimelineThrough: new Date(through).toISOString() } } };
                 }
@@ -586,11 +592,11 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
               let samples = timelineSamples(timelineRows,
                 { assessed, equipId, after: backfillAfter(bf, prevThrough, pack.poll_seconds), stepSec: pack.poll_seconds });
               samples = clipBackfillSamples(samples, bf);
-              const throughAttr = backfillThrough(prevThrough, samples);
-              const [auto, model2] = timelineRecords({ equipRec, siteId, rule: r.rule, shared, windowHours, key, runIso, through: throughAttr });
+              const [auto, model2] = timelineRecords({ equipRec, siteId, rule: r.rule, shared, windowHours, key, runIso,
+                through: timelineMetaThrough(bf, prevThrough, samples) });
               const t = { records: [auto, model2], series: null };
               if (samples.length) {
-                const through = throughAttr;
+                const through = timelineAdvanceThrough(bf, prevThrough, samples);
                 t.series = { uuid: tuuid, values: samples.map((x) => ({ ts: new Date(x.ms).toISOString(), real: x.value })),
                   record: { ...model2, attrs: { ...model2.attrs, fddTimelineThrough: new Date(through).toISOString() } } };
               }
@@ -740,5 +746,5 @@ async function runFddRun({ sdk, config: rawConfig = {}, createEngine, pack: pack
 }
 
 module.exports = {
-  runFdd, runFddRun, backfillAfter, clipBackfillSamples, backfillThrough, timelineSkipped,
+  runFdd, runFddRun, backfillAfter, clipBackfillSamples, backfillThrough, timelineMetaThrough, timelineAdvanceThrough, timelineSkipped,
 };
