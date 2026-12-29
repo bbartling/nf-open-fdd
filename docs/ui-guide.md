@@ -89,7 +89,7 @@ Registered with `rcxView` in `nf-app/static/`. A panel is omitted when the model
 | `bas-vs-web-oat-hist` | BAS vs web outdoor-air deviation | bar | hidden |
 | `fdd-sensor-fault` | Sensor sweep faults (equipment and sensor picker; worst-on-site when FDD hook results exist) | heatmap | Fault detection |
 
-Overview uses **full-width** RCx cards (one column). Analytics **Energy** / **Metering** panels can be shown or hidden; the choice is saved in the browser. Electric metering charts prefer **RTU, solar and building totals** and drop per-phase eGauge-style legs when a total exists.
+Overview uses **full-width** RCx cards (one column). Analytics **Energy** / **Metering** panels can be shown or hidden; the choice is saved in the browser (`localStorage` key `ofdd-energy-panels`). Electric metering is generic Haystack (`meter` equips, `electric_power` / `electric_energy`); there is no eGauge-specific code. Rollup heuristics (`pickMeterSources` in `rcx-presets.js`) prefer names/tags suggesting **total, RTU, solar, or building** and drop per-phase or leg registers when possible. **Site EUI / peer charts** still use the **largest** meter per site (`loadSites` in `energy.js`). If several full-building meters are modeled separately (main distribution panel plus RTU or solar submeters), monthly metering views can still **add** them—bind one net total per logical meter equip in NF to avoid double counting.
 
 The header **engine badge** comes from the schema probe (`engine` / `engine_label` in the hook result), not from `engine-build.json` (install recipe). The HTML shows “Engine…” until the probe answers.
 
